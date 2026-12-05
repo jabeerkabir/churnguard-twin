@@ -1,0 +1,23 @@
+# ChurnGuard Twin
+
+> Pre-flight adversarial multi-agent B2B SaaS revenue recovery and policy governance platform on Cloudflare Pages, Workers, D1, and Gemini 4.
+
+## Live Application
+- Web Platform: https://churnguard-twin.pages.dev/
+- Sitemap: https://churnguard-twin.pages.dev/sitemap.xml
+- Health Endpoint: https://churnguard-twin.pages.dev/api/health
+
+## Core Capabilities
+- **2-Layer Prompt-Injection Governor:** Deterministic pattern firewall + semantic classifier quarantines attacks before downstream LLM context ingestion.
+- **Adversarial Multi-Agent War Room:** Triage Agent, Revenue Retention Strategist, Hostile Customer Digital Twin (4-dimension deterministic rubric), Policy Governor (closed-loop veto + max 1 auto-repair), and Executor.
+- **Tamper-Evident Audit Ledger:** Every persisted turn is SHA-256 hash-chained in Cloudflare D1 and verifiable client- and server-side via `/api/events/:id/audit`.
+- **Live Customer Rescue Portals:** Shareable `/rescue/:token` pages allowing customers to accept policy-verified offers or submit revision counter-objections.
+
+## API Endpoints
+- `GET /api/dashboard` — Live D1 KPIs, active policy guardrails, and event queue.
+- `POST /api/webhook` — Ingest benchmark scenarios, custom live customer complaints, or raw Stripe/Zendesk JSON webhooks.
+- `POST /api/events/:id/stream` — Server-Sent Events (SSE) real-time multi-agent simulation stream.
+- `GET /api/events/:id/audit` — Full SHA-256 verified JSON audit trail export.
+- `GET /api/customers` / `POST /api/customers` — Manage B2B SaaS customer accounts in D1.
+- `GET /api/offers` — Ledger of issued `/rescue/:token` portals.
+- `GET /api/policy` / `PUT /api/policy` — Inspect or update CFO financial caps and MRR review thresholds.

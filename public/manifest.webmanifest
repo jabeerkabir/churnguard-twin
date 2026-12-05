@@ -1,0 +1,9 @@
+{
+  "name": "ChurnGuard Twin",
+  "short_name": "ChurnGuard",
+  "description": "B2B SaaS Revenue Recovery & Adversarial Policy Governance Platform",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FB",
+  "theme_color": "#0F172A"
+}

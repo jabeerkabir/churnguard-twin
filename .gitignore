@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Cloudflare Wrangler local state & D1 SQLite files
+.wrangler/
+.mf/
+
+# Local secrets & key files (NEVER commit secrets)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+key.txt
+keys.txt
+keys
+*.key
+*.pem
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
