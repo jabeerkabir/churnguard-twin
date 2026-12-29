@@ -10,7 +10,9 @@ ChurnGuard Twin v3 ("Apex") is designed around **authority separation**: an LLM 
 [Untrusted External Input: Stripe / Zendesk / Customer Text]
         |
         v
-1. Raw-Byte Verification & Replay Guard (worker/stripeWebhook.ts)
+1. Raw-Byte Verification, Rate Limiting & Replay Guard (worker/stripeWebhook.ts, worker/rateLimit.ts)
+   - Sliding-window per-IP rate limiting (429 + Retry-After + X-RateLimit-*) & 64 KB body cap (413)
+   - Optional Idempotency-Key header on POST /api/webhook prevents duplicate event creation on retry
    - HMAC-SHA256 verified over raw request bytes BEFORE JSON.parse()
    - Constant-time byte comparison + 5-minute timestamp window + D1 event_id dedup
    - Monotonic timestamp protection (stale events cannot overwrite RECOVERED accounts)
@@ -21,7 +23,8 @@ ChurnGuard Twin v3 ("Apex") is designed around **authority separation**: an LLM 
      homoglyph folding (detection-only), role/delimiter neutralization
    - Pass 6: Inbound prompt-injection & memory-poisoning scan (LLM01, ASI01, ASI06)
    - Reversible PII Masking (LLM02): emails, phones, card numbers redacted into
-     session tokens BEFORE any external LLM call (card PANs are never re-expanded)
+     session tokens BEFORE D1 trigger_payload storage AND BEFORE any external LLM call
+     (card PANs are never stored raw or re-expanded)
         |
         v
 3. Untrusted Proposal Layer (worker/llm.ts + worker/orchestrator.ts)

@@ -49,9 +49,16 @@ import {
   listEventApprovals,
 } from "./dbV3";
 import type { ApexEnv } from "./env";
+import { D1IdempotencyStore } from "./execution";
+import { PiiTokenizerVault } from "./firewall";
 import { detectByokProvider, type ByokCredentials } from "./llm";
 import { evaluateDualApprovalState, getSigningKeyMaterial } from "./mandate";
 import { runPreFlightSimulation } from "./orchestrator";
+import {
+  enforceRateLimit,
+  MAX_API_BODY_BYTES,
+  RATE_LIMIT_RULES,
+} from "./rateLimit";
 import { extractRiskFeatures, scoreEscalationRisk } from "./riskModel";
 import { v3Routes } from "./routes/v3Routes";
 import { deriveDeterministicSeed, runCounterfactualTwin } from "./twin";
@@ -59,9 +66,23 @@ import { dispatchLifecycleEventToWebhooks } from "./webhooks";
 
 const app = new Hono<{ Bindings: ApexEnv }>();
 
-// Structured JSON request logging + Webmaster security headers (never logs API keys)
+// Structured JSON request logging + body size cap + Webmaster security headers (never logs API keys)
 app.use("/api/*", async (c, next) => {
   const startedAt = Date.now();
+  const contentLength = Number(c.req.header("Content-Length") ?? "0");
+  if (
+    (c.req.method === "POST" || c.req.method === "PUT" || c.req.method === "PATCH") &&
+    Number.isFinite(contentLength) &&
+    contentLength > MAX_API_BODY_BYTES
+  ) {
+    return c.json(
+      {
+        error: `Request body exceeds ${MAX_API_BODY_BYTES} byte limit.`,
+        code: "PAYLOAD_TOO_LARGE",
+      },
+      413
+    );
+  }
   await next();
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -240,17 +261,54 @@ function extractEmailFromPayload(payload: Record<string, unknown>): string | nul
 }
 
 app.post("/api/webhook", async (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.webhookIngest);
+  if (limited) return limited;
+
   await ensureShowcaseSeeded(c.env.DB);
+
+  // Optional Idempotency-Key support backed by D1 idempotency_keys table
+  const rawIdemKey = c.req.header("Idempotency-Key")?.trim() ?? "";
+  const idemStore =
+    rawIdemKey.length >= 3 && rawIdemKey.length <= 128
+      ? new D1IdempotencyStore(c.env.DB)
+      : null;
+  const scopedIdemKey = idemStore ? `webhook:${rawIdemKey}` : null;
+
+  if (idemStore && scopedIdemKey) {
+    const claim = await idemStore.claimKey(scopedIdemKey, "webhook_ingest");
+    if (!claim.claimed && claim.existing?.status === "committed" && claim.existing.response_json) {
+      const cached = JSON.parse(claim.existing.response_json) as {
+        event_id: string;
+        status: string;
+      };
+      return c.json(
+        {
+          ...cached,
+          deduplicated: true,
+          idempotency_key: rawIdemKey,
+        },
+        200
+      );
+    }
+    if (!claim.claimed && claim.existing?.status === "in_progress") {
+      return c.json(
+        { error: "A webhook with this Idempotency-Key is currently being processed." },
+        409
+      );
+    }
+  }
 
   let rawBody: unknown;
   try {
     rawBody = await c.req.json();
   } catch {
+    if (idemStore && scopedIdemKey) await idemStore.failKey(scopedIdemKey, 1);
     return c.json({ error: "Invalid JSON payload" }, 400);
   }
 
   const parsed = WebhookRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
+    if (idemStore && scopedIdemKey) await idemStore.failKey(scopedIdemKey, 1);
     return c.json(
       { error: "Webhook payload failed schema validation", issues: parsed.error.issues },
       400
@@ -275,6 +333,7 @@ app.post("/api/webhook", async (c) => {
   );
 
   if (!hasSignalContent) {
+    if (idemStore && scopedIdemKey) await idemStore.failKey(scopedIdemKey, 1);
     return c.json(
       {
         error:
@@ -380,11 +439,15 @@ app.post("/api/webhook", async (c) => {
   }
 
   const eventId = `evt_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  // Invariant: Tokenize PII (email, phone, card PAN, SSN) before persisting trigger_payload to D1.
+  const redactedTriggerPayload = new PiiTokenizerVault().tokenizeUnknown(
+    triggerPayload
+  ) as Record<string, unknown>;
   const newEvent: ChurnEventRecord = {
     id: eventId,
     customer_id: customer.id,
     trigger_type: triggerType,
-    trigger_payload: triggerPayload,
+    trigger_payload: redactedTriggerPayload,
     sanitized_payload: null,
     mode,
     security_status: "clean",
@@ -395,7 +458,15 @@ app.post("/api/webhook", async (c) => {
   };
 
   await insertChurnEvent(c.env.DB, newEvent);
-  return c.json({ event_id: eventId, status: newEvent.status }, 201);
+  const responseBody = { event_id: eventId, status: newEvent.status };
+  if (idemStore && scopedIdemKey) {
+    await idemStore.commitKey(scopedIdemKey, eventId, JSON.stringify(responseBody), 1);
+    return c.json(
+      { ...responseBody, deduplicated: false, idempotency_key: rawIdemKey },
+      201
+    );
+  }
+  return c.json(responseBody, 201);
 });
 
 app.get("/api/events/:id", async (c) => {
@@ -647,9 +718,17 @@ function handleEventStream(
 }
 
 // Primary BYOK-safe streaming endpoint (fetch + ReadableStream + X-User-Gemini-Key header)
-app.post("/api/events/:id/stream", (c) => handleEventStream(c, c.req.param("id")));
+app.post("/api/events/:id/stream", (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.llmStream);
+  if (limited) return limited;
+  return handleEventStream(c, c.req.param("id"));
+});
 // Compatible GET endpoint for curl/spec verification (never reads API keys from query strings)
-app.get("/api/events/:id/stream", (c) => handleEventStream(c, c.req.param("id")));
+app.get("/api/events/:id/stream", (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.llmStream);
+  if (limited) return limited;
+  return handleEventStream(c, c.req.param("id"));
+});
 
 app.post("/api/events/:id/approve", async (c) => {
   const eventId = c.req.param("id");
@@ -758,6 +837,9 @@ const ResimulateSchema = z.object({
 });
 
 app.post("/api/events/:id/resimulate", async (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.llmStream);
+  if (limited) return limited;
+
   const eventId = c.req.param("id");
   const existing = await getEventById(c.env.DB, eventId);
   if (!existing) {
@@ -940,6 +1022,9 @@ app.post("/api/rescue/:token/feedback", async (c) => {
 });
 
 app.post("/api/reset-demo", async (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.adminReset);
+  if (limited) return limited;
+
   await resetDemoDatabase(c.env.DB);
   return c.json({ ok: true, showcase_event_id: "evt_showcase_kestrel" });
 });

@@ -29,8 +29,10 @@ import {
   importEd25519PublicKeyFromSpkiPem,
   issueRootMandate,
   MandatePrivilegeError,
+  restoreMandateSafely,
   verifyMandate,
 } from "../worker/mandate";
+import { RATE_LIMIT_RULES, SlidingWindowRateLimiter } from "../worker/rateLimit";
 import {
   applyEscalateOnlyRiskVerdict,
   scoreEscalationRisk,
@@ -956,5 +958,134 @@ describe("Phase E: Seeded Property / Invariant Fuzzing (4,000 Deterministic Tria
       expect(hashA).toBe(hashB);
       expect(hashA).toMatch(/^[0-9a-f]{64}$/);
     }
+  });
+});
+
+describe("Phase F: Judge-Hardening Regression Guards (Mandate Restore, Rate Limiter, PII At-Rest)", () => {
+  it("restores revoked sub-agent mandate strictly as attenuated sub_agent (never promotes to cfo_root) and blocks restore if parent is revoked (ASI03)", async () => {
+    const keyMaterial = await generateEd25519KeyMaterial("ephemeral_demo");
+    const root = await issueRootMandate(
+      {
+        id: "mnd_root_restore_test",
+        subject: "cfo-treasury-root",
+        maxDiscountPct: 25,
+        maxCreditUsd: 250,
+        maxPauseDays: 14,
+        minGrossMarginFloor: 0.6,
+        humanApprovalThresholdUsd: 600,
+        ttlSeconds: 86400 * 30,
+      },
+      keyMaterial
+    );
+
+    const sub = await delegateSubAgentMandate(
+      root,
+      {
+        id: "mnd_sub_restore_test",
+        subject: "retention-strategist-subagent",
+        maxDiscountPct: 20,
+        maxCreditUsd: 150,
+        maxPauseDays: 10,
+        minGrossMarginFloor: 0.65,
+        allowedActions: ["discount", "billing_pause", "hybrid_bundle"],
+        humanApprovalThresholdUsd: 400,
+        expiresAt: new Date(Date.now() + 86400 * 7 * 1000).toISOString(),
+      },
+      keyMaterial
+    );
+
+    const revokedSub = {
+      ...sub,
+      claims: { ...sub.claims, revokedAt: new Date().toISOString(), revokedReason: "test" },
+    };
+
+    const restoredSub = await restoreMandateSafely({
+      target: revokedSub,
+      parent: root,
+      policyCaps: {
+        maxDiscountPct: 25,
+        maxCreditUsd: 200,
+        maxPauseDays: 14,
+        approvalMrrThreshold: 2500,
+      },
+      keyMaterial,
+    });
+
+    // Must preserve retention_subagent role (never promotes to cfo_root), parentMandateId, and narrowed caps
+    expect(restoredSub.claims.role).toBe("retention_subagent");
+    expect(restoredSub.claims.role).not.toBe("cfo_root");
+    expect(restoredSub.claims.parentMandateId).toBe(root.claims.id);
+    expect(restoredSub.claims.subject).toBe("retention-strategist-subagent");
+    expect(restoredSub.claims.maxDiscountPct).toBeLessThanOrEqual(20);
+    expect(restoredSub.claims.maxCreditUsd).toBeLessThanOrEqual(150);
+    expect(restoredSub.claims.revokedAt).toBeNull();
+    const verified = await verifyMandate(restoredSub, keyMaterial.publicKey, {
+      parentMandate: root,
+    });
+    expect(verified.valid).toBe(true);
+
+    // If parent root is revoked, restoring sub-agent MUST reject with ASI03
+    const revokedRoot = {
+      ...root,
+      claims: { ...root.claims, revokedAt: new Date().toISOString(), revokedReason: "cfo halt" },
+    };
+    let caught: unknown = null;
+    try {
+      await restoreMandateSafely({
+        target: revokedSub,
+        parent: revokedRoot,
+        policyCaps: {
+          maxDiscountPct: 25,
+          maxCreditUsd: 200,
+          maxPauseDays: 14,
+          approvalMrrThreshold: 2500,
+        },
+        keyMaterial,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(MandatePrivilegeError);
+    expect((caught as MandatePrivilegeError).owaspTag).toBe("ASI03");
+  });
+
+  it("enforces sliding-window rate limits per IP and bucket and recovers cleanly after window expiry", () => {
+    const limiter = new SlidingWindowRateLimiter();
+    const rule = RATE_LIMIT_RULES.adminReset; // 6 req / 60s
+    const t0 = 1_767_000_000_000;
+
+    for (let i = 0; i < rule.maxRequests; i += 1) {
+      const res = limiter.check("203.0.113.10", rule, t0 + i * 100);
+      expect(res.allowed).toBe(true);
+      expect(res.remaining).toBe(rule.maxRequests - 1 - i);
+    }
+
+    // 7th request within window must block with retryAfterSec > 0
+    const blocked = limiter.check("203.0.113.10", rule, t0 + 1000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.remaining).toBe(0);
+    expect(blocked.retryAfterSec).toBeGreaterThan(0);
+
+    // Different IP is unaffected
+    expect(limiter.check("203.0.113.99", rule, t0 + 1000).allowed).toBe(true);
+
+    // After sliding window passes, original IP recovers cleanly
+    const recovered = limiter.check("203.0.113.10", rule, t0 + rule.windowMs + 1000);
+    expect(recovered.allowed).toBe(true);
+  });
+
+  it("masks raw PII (email, phone, credit card PAN) from tokenized payload prior to D1 persistence", () => {
+    const inbound = runInboundFirewall({
+      customer_email: "cfo@enterprise.io",
+      phone: "415-555-0199",
+      note: "Card 4532-0151-1283-0366 failed",
+    });
+    const persistedJson = JSON.stringify(inbound.tokenizedPayload);
+    expect(persistedJson).not.toContain("cfo@enterprise.io");
+    expect(persistedJson).not.toContain("415-555-0199");
+    expect(persistedJson).not.toContain("4532-0151-1283-0366");
+    expect(persistedJson).toContain("[PII_EMAIL_1]");
+    expect(persistedJson).toContain("[PII_PHONE_1]");
+    expect(persistedJson).toContain("[PII_CARD_1]");
   });
 });

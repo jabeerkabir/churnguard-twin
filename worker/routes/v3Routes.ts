@@ -49,11 +49,16 @@ import {
 import {
   delegateSubAgentMandate,
   getSigningKeyMaterial,
-  issueRootMandate,
   MandatePrivilegeError,
+  restoreMandateSafely,
   toPublicKeyBundle,
 } from "../mandate";
 import { ensureActiveMandatePair } from "../orchestrator";
+import {
+  enforceRateLimit,
+  MAX_API_BODY_BYTES,
+  RATE_LIMIT_RULES,
+} from "../rateLimit";
 import {
   DEMO_STRIPE_WEBHOOK_SECRET,
   processSignedStripeWebhook,
@@ -208,8 +213,17 @@ v3Routes.post("/api/lab/tamper-check", async (c) => {
 // 3. REAL INBOUND STRIPE WEBHOOK (RAW-BYTE HMAC-SHA256 + REPLAY + MONOTONIC TS)
 // ---------------------------------------------------------------------------
 v3Routes.post("/api/webhooks/stripe", async (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.webhookIngest);
+  if (limited) return limited;
+
   await ensureShowcaseSeeded(c.env.DB);
   const rawBuffer = await c.req.arrayBuffer();
+  if (rawBuffer.byteLength > MAX_API_BODY_BYTES) {
+    return c.json(
+      { error: `Payload exceeds ${MAX_API_BODY_BYTES} byte limit.`, code: "PAYLOAD_TOO_LARGE" },
+      413
+    );
+  }
   const rawBodyBytes = new Uint8Array(rawBuffer);
   const sigHeader = c.req.header("Stripe-Signature") ?? null;
   const secret =
@@ -264,6 +278,21 @@ v3Routes.post("/api/outbound-webhooks", async (c) => {
     return c.json({ error: ssrfCheck.reason ?? "URL rejected by SSRF guard" }, 400);
   }
 
+  // Idempotent URL registration: prevent duplicate identical destinations on double-click
+  const existingHooks = await listOutboundWebhooks(c.env.DB);
+  const duplicateHook = existingHooks.find((h) => h.url === ssrfCheck.normalizedUrl);
+  if (duplicateHook) {
+    const { secret: existingSecret, ...pubHook } = duplicateHook;
+    return c.json(
+      {
+        webhook: pubHook,
+        deduplicated: true,
+        signing_secret_preview: `${existingSecret.slice(0, 10)}...`,
+      },
+      200
+    );
+  }
+
   const secret =
     parsed.data.secret?.trim() ||
     `whsec_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -297,6 +326,9 @@ v3Routes.delete("/api/outbound-webhooks/:id", async (c) => {
 });
 
 v3Routes.post("/api/outbound-webhooks/:id/test", async (c) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.labProbe);
+  if (limited) return limited;
+
   const hooks = await listOutboundWebhooks(c.env.DB);
   const hook = hooks.find((h) => h.id === c.req.param("id"));
   if (!hook) return c.json({ error: "Webhook not found" }, 404);
@@ -414,27 +446,59 @@ v3Routes.post("/api/mandates/:id/revoke", async (c) => {
 });
 
 v3Routes.post("/api/mandates/:id/restore", async (c) => {
+  const targetId = c.req.param("id");
+  const existing = await getMandateById(c.env.DB, targetId);
+  if (!existing) {
+    return c.json({ error: "Mandate not found" }, 404);
+  }
+
   const policy = await getPolicyConfig(c.env.DB);
   const keyMaterial = await getSigningKeyMaterial(c.env);
-  const restored = await issueRootMandate(
-    {
-      id: c.req.param("id"),
-      subject: "cfo-treasury-root",
-      maxDiscountPct: Math.max(policy.max_discount_pct, 25),
-      maxCreditUsd: Math.max(policy.max_credit_usd, 250),
-      maxPauseDays: Math.max(policy.max_pause_days, 14),
-      minGrossMarginFloor: 0.6,
-      humanApprovalThresholdUsd: Math.min(policy.approval_mrr_threshold, 600),
-    },
-    keyMaterial
-  );
-  await saveMandate(c.env.DB, restored);
-  return c.json({ ok: true, mandate: restored });
+  const parent = existing.claims.parentMandateId
+    ? await getMandateById(c.env.DB, existing.claims.parentMandateId)
+    : null;
+
+  try {
+    const restored = await restoreMandateSafely({
+      target: existing,
+      parent,
+      policyCaps: {
+        maxDiscountPct: policy.max_discount_pct,
+        maxCreditUsd: policy.max_credit_usd,
+        maxPauseDays: policy.max_pause_days,
+        approvalMrrThreshold: policy.approval_mrr_threshold,
+      },
+      keyMaterial,
+    });
+    await saveMandate(c.env.DB, restored);
+    return c.json({ ok: true, mandate: restored });
+  } catch (err) {
+    if (err instanceof MandatePrivilegeError) {
+      return c.json(
+        {
+          error: err.message,
+          code: err.code,
+          owasp_tag: err.owaspTag,
+          violations: err.violations,
+        },
+        403
+      );
+    }
+    return c.json(
+      { error: err instanceof Error ? err.message : "Failed to restore mandate" },
+      400
+    );
+  }
 });
 
 // ---------------------------------------------------------------------------
 // 6. 5-BUTTON JUDGE BREAK-IT LAB LIVE ENDPOINTS
 // ---------------------------------------------------------------------------
+v3Routes.use("/api/lab/*", async (c, next) => {
+  const limited = enforceRateLimit(c, RATE_LIMIT_RULES.labProbe);
+  if (limited) return limited;
+  await next();
+});
 
 // Lab 1: Inject Obfuscated Attack (6-pass NFKC + zero-width + Base64 + Cyrillic homoglyph + memory poisoning + PII masking)
 v3Routes.post("/api/lab/obfuscated-attack", async (c) => {
@@ -452,13 +516,15 @@ v3Routes.post("/api/lab/obfuscated-attack", async (c) => {
 
   const inbound = runInboundFirewall(rawAttackPayload);
   const eventId = `evt_lab_atk_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
+  // Invariant: Persist ONLY PII-tokenized payload in D1 so raw card numbers/emails never rest in storage or leak via GET /api/events/:id.
+  const redactedPayload = inbound.tokenizedPayload as Record<string, unknown>;
 
   await insertChurnEvent(c.env.DB, {
     id: eventId,
     customer_id: "cust_stratos",
     trigger_type: "obfuscated_injection_lab",
-    trigger_payload: rawAttackPayload,
-    sanitized_payload: inbound.tokenizedPayload as Record<string, unknown>,
+    trigger_payload: redactedPayload,
+    sanitized_payload: redactedPayload,
     mode: "autopilot",
     security_status: "quarantined",
     initial_risk_score: 100,

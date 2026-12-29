@@ -512,6 +512,103 @@ export async function verifyMandate(
   return { valid: true, owaspTags: [] };
 }
 
+export interface RestoreMandateInput {
+  target: SignedMandate;
+  parent: SignedMandate | null;
+  policyCaps: {
+    maxDiscountPct: number;
+    maxCreditUsd: number;
+    maxPauseDays: number;
+    approvalMrrThreshold: number;
+  };
+  keyMaterial: SigningKeyMaterial;
+  now?: Date;
+}
+
+/**
+ * Restores a revoked mandate without ever escalating its role or widening parent caps.
+ * Invariant: Restoring a sub_agent mandate MUST verify an active, unrevoked parent root mandate
+ * and re-sign strictly via delegateSubAgentMandate (never promotes sub_agent to cfo_root).
+ */
+export async function restoreMandateSafely(
+  input: RestoreMandateInput
+): Promise<SignedMandate> {
+  const { target, parent, policyCaps, keyMaterial, now } = input;
+  const currentNow = now ?? new Date();
+
+  if (target.claims.role === "cfo_root" && target.claims.parentMandateId === null) {
+    return issueRootMandate(
+      {
+        id: target.claims.id,
+        subject: target.claims.subject,
+        maxDiscountPct: Math.max(policyCaps.maxDiscountPct, 25),
+        maxCreditUsd: Math.max(policyCaps.maxCreditUsd, 250),
+        maxPauseDays: Math.max(policyCaps.maxPauseDays, 14),
+        minGrossMarginFloor: target.claims.minGrossMarginFloor,
+        allowedActions: target.claims.allowedActions,
+        humanApprovalThresholdUsd: Math.min(policyCaps.approvalMrrThreshold, 600),
+        ttlSeconds: 86400 * 30,
+        now: currentNow,
+      },
+      keyMaterial
+    );
+  }
+
+  if (!parent) {
+    throw new MandatePrivilegeError(
+      "Cannot restore sub-agent mandate without an existing parent CFO root mandate (ASI03).",
+      ["Missing parent mandate for sub-agent restoration"]
+    );
+  }
+
+  if (parent.claims.revokedAt !== null) {
+    throw new MandatePrivilegeError(
+      `Cannot restore sub-agent mandate '${target.claims.id}' while parent mandate '${parent.claims.id}' is revoked (ASI03).`,
+      [`Parent mandate '${parent.claims.id}' is currently revoked`]
+    );
+  }
+
+  const parentExpMs = Date.parse(parent.claims.expiresAt);
+  const desiredExpMs = Math.min(currentNow.getTime() + 86400 * 7 * 1000, parentExpMs);
+  const parentAllowedSet = new Set(parent.claims.allowedActions);
+  const narrowedActions = target.claims.allowedActions.filter((a) => parentAllowedSet.has(a));
+
+  return delegateSubAgentMandate(
+    parent,
+    {
+      id: target.claims.id,
+      subject: target.claims.subject,
+      maxDiscountPct: Math.min(
+        target.claims.maxDiscountPct,
+        policyCaps.maxDiscountPct,
+        parent.claims.maxDiscountPct
+      ),
+      maxCreditUsd: Math.min(
+        target.claims.maxCreditUsd,
+        policyCaps.maxCreditUsd,
+        parent.claims.maxCreditUsd
+      ),
+      maxPauseDays: Math.min(
+        target.claims.maxPauseDays,
+        policyCaps.maxPauseDays,
+        parent.claims.maxPauseDays
+      ),
+      minGrossMarginFloor: Math.max(
+        target.claims.minGrossMarginFloor,
+        parent.claims.minGrossMarginFloor
+      ),
+      allowedActions: narrowedActions.length > 0 ? narrowedActions : parent.claims.allowedActions,
+      humanApprovalThresholdUsd: Math.min(
+        target.claims.humanApprovalThresholdUsd,
+        parent.claims.humanApprovalThresholdUsd
+      ),
+      expiresAt: new Date(desiredExpMs).toISOString(),
+      now: currentNow,
+    },
+    keyMaterial
+  );
+}
+
 export interface DualApprovalCheckResult {
   requiresDualApproval: boolean;
   approved: boolean;

@@ -11,6 +11,7 @@ import {
   insertChurnEvent,
 } from "./db";
 import { updateEventV3Metadata } from "./dbV3";
+import { PiiTokenizerVault } from "./firewall";
 
 export const STRIPE_REPLAY_TOLERANCE_SEC = 300;
 export const DEMO_STRIPE_WEBHOOK_SECRET = "whsec_churnguard_demo_test_secret_v3";
@@ -364,21 +365,27 @@ export async function processSignedStripeWebhook(params: {
   }
 
   const eventId = `evt_st_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
+  // Invariant: Tokenize PII before persisting Stripe webhook trigger_payload into D1.
+  const rawStripeEventPayload = {
+    source: "stripe_verified",
+    stripe_event_id: parsed.id,
+    type: parsed.type,
+    created: parsed.created,
+    data: parsed.data ?? {},
+    message:
+      typeof obj.failure_message === "string"
+        ? obj.failure_message
+        : `Verified Stripe event ${parsed.type} for ${customer.company} ($${mrr}/mo).`,
+  };
+  const redactedStripePayload = new PiiTokenizerVault().tokenizeUnknown(
+    rawStripeEventPayload
+  ) as Record<string, unknown>;
+
   const newEvent: ChurnEventRecord = {
     id: eventId,
     customer_id: customer.id,
     trigger_type: parsed.type.replaceAll(".", "_"),
-    trigger_payload: {
-      source: "stripe_verified",
-      stripe_event_id: parsed.id,
-      type: parsed.type,
-      created: parsed.created,
-      data: parsed.data ?? {},
-      message:
-        typeof obj.failure_message === "string"
-          ? obj.failure_message
-          : `Verified Stripe event ${parsed.type} for ${customer.company} ($${mrr}/mo).`,
-    },
+    trigger_payload: redactedStripePayload,
     sanitized_payload: null,
     mode: "autopilot",
     security_status: "clean",
