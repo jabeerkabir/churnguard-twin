@@ -7,11 +7,17 @@ import {
   fetchOutboundWebhooks,
   sendTestOutboundWebhook,
 } from "../lib/apiV3";
+import type { UiViewMode } from "../lib/viewMode";
 
-export function OutboundWebhooksPanel() {
+interface OutboundWebhooksPanelProps {
+  viewMode: UiViewMode;
+}
+
+export function OutboundWebhooksPanel({ viewMode }: OutboundWebhooksPanelProps) {
+  const isBiz = viewMode === "business";
   const [webhooks, setWebhooks] = useState<OutboundWebhookConfig[]>([]);
   const [deliveries, setDeliveries] = useState<OutboundWebhookDelivery[]>([]);
-  const [name, setName] = useState("Judge Webhook Sink");
+  const [name, setName] = useState("Team Alerts Webhook");
   const [url, setUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -41,7 +47,9 @@ export function OutboundWebhooksPanel() {
       const res = await createOutboundWebhook({ name: name.trim(), url: url.trim() });
       setUrl("");
       setNotice(
-        `Registered signed HTTPS webhook (${res.webhook.id}). Signing secret prefix: ${res.signing_secret_preview}`
+        isBiz
+          ? `Connected "${res.webhook.name}". Your webhook notifications are digitally signed and ready to test.`
+          : `Registered signed HTTPS webhook (${res.webhook.id}). Signing secret prefix: ${res.signing_secret_preview}`
       );
       await load();
     } catch (err) {
@@ -59,7 +67,9 @@ export function OutboundWebhooksPanel() {
       const { delivery } = await sendTestOutboundWebhook(id);
       setNotice(
         delivery.ok
-          ? `Delivered signed TEST_EVENT (HTTP ${delivery.status_code}) in ${delivery.latency_ms}ms (${delivery.attempts} attempt).`
+          ? isBiz
+            ? `Test alert delivered cleanly (HTTP ${delivery.status_code}) in ${delivery.latency_ms}ms.`
+            : `Delivered signed TEST_EVENT (HTTP ${delivery.status_code}) in ${delivery.latency_ms}ms (${delivery.attempts} attempt).`
           : `Delivery failed after ${delivery.attempts} attempt(s): ${delivery.error ?? "network error"}`
       );
       await load();
@@ -81,17 +91,29 @@ export function OutboundWebhooksPanel() {
   };
 
   return (
-    <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
+    <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Webhook className="h-4 w-4 text-[#1D4ED8]" />
-          <div>
+        <div className="flex items-start gap-2 min-w-0">
+          <Webhook className="h-4 w-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+          <div className="min-w-0">
             <h2 className="font-display text-sm font-semibold text-[#0F172A]">
-              SSRF-Safe Signed Outbound Webhooks
+              {isBiz
+                ? "Instant Alert Webhooks (Slack, Discord, Ops)"
+                : "SSRF-Safe Signed Outbound Webhooks"}
             </h2>
-            <p className="text-xs text-[#64748B]">
-              Paste any HTTPS endpoint (webhook.site, Slack, Discord). Signed with HMAC-SHA256
-              (<code className="font-mono">X-ChurnGuard-Signature</code>) with 5s timeout &amp; private IP blocklist.
+            <p className="text-xs text-[#64748B] break-words">
+              {isBiz ? (
+                <>
+                  Paste any HTTPS link (Slack, Discord, or webhook.site) to receive signed live
+                  alerts whenever an offer is sent, paused for review, or accepted.
+                </>
+              ) : (
+                <>
+                  Paste any HTTPS endpoint (webhook.site, Slack, Discord). Signed with HMAC-SHA256 (
+                  <code className="font-mono">X-ChurnGuard-Signature</code>) with 5s timeout &amp;
+                  private IP blocklist.
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -105,7 +127,7 @@ export function OutboundWebhooksPanel() {
           onChange={(e) => setUrl(e.target.value)}
           placeholder="https://webhook.site/your-unique-id"
           aria-label="Outbound HTTPS webhook URL"
-          className="w-full h-9 rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 font-mono text-xs text-[#0F172A] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+          className="w-full min-w-0 h-9 rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 font-mono text-xs text-[#0F172A] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
         />
         <div className="flex flex-col sm:flex-row gap-2">
           <input
@@ -115,7 +137,7 @@ export function OutboundWebhooksPanel() {
             onChange={(e) => setName(e.target.value)}
             placeholder="Destination label"
             aria-label="Webhook name"
-            className="flex-1 min-w-0 h-9 rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 text-xs text-[#0F172A] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+            className="w-full sm:flex-1 min-w-0 h-9 rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 text-xs text-[#0F172A] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
           />
           <button
             type="submit"
@@ -129,16 +151,16 @@ export function OutboundWebhooksPanel() {
       </form>
 
       {error && (
-        <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#DC2626] flex items-center gap-2">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
+        <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#DC2626] flex items-start gap-2 min-w-0">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <span className="break-words min-w-0">{error}</span>
         </div>
       )}
 
       {notice && (
-        <div className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#065F46] flex items-center gap-2">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span>{notice}</span>
+        <div className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#065F46] flex items-start gap-2 min-w-0">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <span className="break-words min-w-0">{notice}</span>
         </div>
       )}
 
@@ -147,11 +169,11 @@ export function OutboundWebhooksPanel() {
           {webhooks.map((hook) => (
             <div
               key={hook.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 text-xs min-w-0"
             >
-              <div className="min-w-0">
-                <div className="font-semibold text-[#0F172A]">{hook.name}</div>
-                <div className="font-mono text-[11px] text-[#475569] truncate max-w-md">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-[#0F172A] break-words">{hook.name}</div>
+                <div className="font-mono text-[11px] text-[#475569] break-all">
                   {hook.url}
                 </div>
               </div>
@@ -160,7 +182,7 @@ export function OutboundWebhooksPanel() {
                   type="button"
                   disabled={testingId === hook.id}
                   onClick={() => void handleSendTest(hook.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-50 cursor-pointer"
                 >
                   <Send className="h-3 w-3" />
                   {testingId === hook.id ? "Sending..." : "Send Test Event"}
@@ -180,17 +202,17 @@ export function OutboundWebhooksPanel() {
       )}
 
       {deliveries.length > 0 && (
-        <div className="space-y-1.5 pt-2 border-t border-[#F1F5F9]">
+        <div className="space-y-1.5 pt-2 border-t border-[#F1F5F9] min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-            Recent Signed Outbound Deliveries (D1 Log)
+            {isBiz ? "Recent Alert Deliveries" : "Recent Signed Outbound Deliveries (D1 Log)"}
           </div>
           <div className="space-y-1 max-h-40 overflow-y-auto font-mono text-[11px]">
             {deliveries.slice(0, 8).map((d) => (
               <div
                 key={d.id}
-                className="flex items-center justify-between gap-2 rounded border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 min-w-0"
               >
-                <span className="truncate text-[#334155]">
+                <span className="break-all text-[#334155] min-w-0">
                   {d.event_type} · {d.delivery_event_id}
                 </span>
                 <span className="shrink-0 flex items-center gap-2 tabular-nums">

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Briefcase,
   Check,
   CheckCircle2,
   Copy,
@@ -15,14 +16,16 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Tag,
+  Terminal,
   Users,
   Webhook,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { verifyTurnChain } from "../shared/hash";
 import { DEFAULT_POLICY_CONFIG } from "../shared/policy";
-import type { SeedScenario } from "../shared/scenarios";
+import { DEMO_SCENARIOS, type SeedScenario } from "../shared/scenarios";
 import type {
   ChainVerificationResult,
   ChurnEventRecord,
@@ -38,7 +41,9 @@ import type {
 import { BreakItLabStrip } from "./components/BreakItLabStrip";
 import { ByokModal } from "./components/ByokModal";
 import { DebateTimeline } from "./components/DebateTimeline";
+import { DecisionSummaryCard } from "./components/DecisionSummaryCard";
 import { EconomicsStrip } from "./components/EconomicsStrip";
+import { PendingApprovalsBanner } from "./components/PendingApprovalsBanner";
 import {
   CustomersView,
   GovernanceView,
@@ -57,6 +62,11 @@ import {
   approveEventWithIdentity,
   fetchSignedAuditExport,
 } from "./lib/apiV3";
+import {
+  getInitialViewMode,
+  persistViewMode,
+  type UiViewMode,
+} from "./lib/viewMode";
 import type { EventApprovalRecord } from "../shared/v3Types";
 import {
   approveEvent,
@@ -96,7 +106,23 @@ function queueDotClass(status: EventStatus): string {
   }
 }
 
-function queueStatusText(status: EventStatus): string {
+function queueStatusText(status: EventStatus, viewMode: UiViewMode): string {
+  if (viewMode === "business") {
+    switch (status) {
+      case "recovered":
+        return "Saved";
+      case "deployed":
+        return "Offer Sent";
+      case "awaiting_approval":
+        return "Needs Approval";
+      case "quarantined":
+        return "Blocked";
+      case "simulating":
+        return "Checking...";
+      default:
+        return "Queued";
+    }
+  }
   switch (status) {
     case "recovered":
       return "Recovered";
@@ -173,6 +199,8 @@ function ChurnGuardPlatform({
   onNavigate: (path: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState<PlatformTab>("war-room");
+  const [viewMode, setViewMode] = useState<UiViewMode>(() => getInitialViewMode());
+  const [showHashDetails, setShowHashDetails] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [activeEvent, setActiveEvent] = useState<ChurnEventRecord | null>(null);
@@ -464,6 +492,28 @@ function ChurnGuardPlatform({
     }
   };
 
+  const handleSetViewMode = useCallback((next: UiViewMode) => {
+    setViewMode(next);
+    persistViewMode(next);
+  }, []);
+
+  const handleQuickApproveEvent = async (eventId: string) => {
+    if (actionBusy) return;
+    setActionBusy(true);
+    setErrorBanner(null);
+    try {
+      const res = await approveEvent(eventId);
+      setSelectedEventId(eventId);
+      setActiveEvent(res.event);
+      await loadDashboard(eventId);
+      await loadEventDetail(eventId);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Approval failed");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleApprove = async (approverId?: string, approverRole?: string) => {
     if (!activeEvent || actionBusy) return;
     setActionBusy(true);
@@ -607,15 +657,30 @@ function ChurnGuardPlatform({
     }
   };
 
+  const isBiz = viewMode === "business";
   const kpis = dashboard?.kpis;
   const activeByokProvider = byokConfig
     ? detectClientProvider(byokConfig.apiKey, byokConfig.provider)
     : null;
 
   const activeNavMeta = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[1];
+  const quickScenarios = [
+    {
+      scenario: DEMO_SCENARIOS[0],
+      label: isBiz ? "Angry Enterprise ($2,400/mo)" : "Furious Enterprise (HITL)",
+    },
+    {
+      scenario: DEMO_SCENARIOS[2],
+      label: isBiz ? "40% Competitor Match" : "Competitor 40% Cap Test",
+    },
+    {
+      scenario: DEMO_SCENARIOS[3],
+      label: isBiz ? "Fake 100% Discount Trick" : "Prompt Injection Attack",
+    },
+  ].filter((item): item is { scenario: SeedScenario; label: string } => Boolean(item.scenario));
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden overflow-x-hidden bg-[#F8F9FB] text-[#0F172A] flex flex-col lg:flex-row">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#F8F9FB] text-[#0F172A] flex flex-col lg:flex-row">
       {/* LEFT PERSISTENT SAAS SIDEBAR - Google Stitch Porcelain Governance */}
       <aside className="hidden lg:flex w-[220px] shrink-0 flex-col border-r border-[#E4E7EC] bg-white">
         {/* Brand Identity */}
@@ -628,7 +693,7 @@ function ChurnGuardPlatform({
               ChurnGuard Twin
             </div>
             <div className="text-[11px] text-[#64748B] truncate">
-              Production · Cloudflare
+              {isBiz ? "Budget-Safe Retention" : "Apex v3 · Cloudflare"}
             </div>
           </div>
         </div>
@@ -703,43 +768,51 @@ function ChurnGuardPlatform({
                   {activeNavMeta?.label ?? "War Room"}
                 </span>
                 <span className="text-[#CBD5E1]">/</span>
-                <span className="font-display font-semibold text-[#0F172A] truncate max-w-[130px] sm:max-w-[170px] xl:max-w-[210px]">
+                <span className="font-display font-semibold text-[#0F172A] truncate max-w-[130px] sm:max-w-[180px] xl:max-w-[220px]">
                   {activeTab === "war-room" && activeCustomer
                     ? activeCustomer.company
-                    : "Cloudflare Edge"}
+                    : isBiz
+                      ? "Retention Desk"
+                      : "Cloudflare Edge"}
                 </span>
               </div>
             </div>
 
-            {/* 4 Editorial KPI Chips (Desktop + Tablet) */}
-            <div className="hidden md:flex items-center gap-2 tabular-nums shrink-0">
-              <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 flex items-center gap-2 text-xs whitespace-nowrap">
-                <span className="text-[#64748B] font-medium">MRR at Risk</span>
-                <span className="font-semibold text-[#0F172A]">
-                  ${(kpis?.total_mrr_at_risk ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 flex items-center gap-2 text-xs whitespace-nowrap">
-                <span className="text-[#64748B] font-medium">MRR Saved</span>
-                <span className="font-semibold text-[#047857]">
-                  ${(kpis?.mrr_saved ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <div className="hidden xl:flex rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 items-center gap-2 text-xs whitespace-nowrap">
-                <span className="text-[#64748B] font-medium">Avg Drop</span>
-                <span className="font-semibold text-[#1D4ED8]">
-                  -{kpis?.avg_risk_reduction ?? 0} pts
-                </span>
-              </div>
-              <div className="hidden 2xl:flex rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 items-center gap-2 text-xs whitespace-nowrap">
-                <span className="text-[#64748B] font-medium">Blocked</span>
-                <span className="font-semibold text-[#DC2626]">
-                  {kpis?.attacks_blocked ?? 0}
-                </span>
-              </div>
+            {/* Business View | Technical Proof Mode Toggle */}
+            <div
+              role="group"
+              aria-label="Interface detail level"
+              className="inline-flex items-center rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "business"}
+                onClick={() => handleSetViewMode("business")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  viewMode === "business"
+                    ? "bg-white text-[#0F172A] shadow-xs border border-[#E4E7EC]"
+                    : "text-[#64748B] hover:text-[#0F172A] border border-transparent"
+                }`}
+              >
+                <Briefcase className="h-3 w-3 text-[#1D4ED8]" />
+                <span>Business View</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "technical"}
+                onClick={() => handleSetViewMode("technical")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  viewMode === "technical"
+                    ? "bg-[#0F172A] text-white shadow-xs border border-[#0F172A]"
+                    : "text-[#64748B] hover:text-[#0F172A] border border-transparent"
+                }`}
+              >
+                <Terminal className="h-3 w-3" />
+                <span>Technical Proof</span>
+              </button>
             </div>
 
-            {/* Action Cluster (Wraps gracefully on 375px mobile, zero cut-off) */}
+            {/* Action Cluster (Wraps gracefully on 390px mobile, zero cut-off) */}
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto justify-between sm:justify-end">
               {/* Auto-Pilot Switch Pill (Stitch Pattern) */}
               <button
@@ -747,10 +820,22 @@ function ChurnGuardPlatform({
                 role="switch"
                 aria-checked={mode === "autopilot"}
                 onClick={() => setMode((m) => (m === "autopilot" ? "approval" : "autopilot"))}
-                title="Toggle between Auto-Pilot deployment and Human-in-the-Loop Approval"
+                title={
+                  isBiz
+                    ? "Switch between sending approved offers automatically or holding for manager review"
+                    : "Toggle between Auto-Pilot deployment and Human-in-the-Loop Approval"
+                }
                 className="inline-flex items-center gap-1.5 sm:gap-2 rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-[#F8F9FB] transition-colors whitespace-nowrap cursor-pointer"
               >
-                <span>{mode === "autopilot" ? "Auto-Pilot" : "HITL Approval"}</span>
+                <span>
+                  {mode === "autopilot"
+                    ? isBiz
+                      ? "Auto-Send"
+                      : "Auto-Pilot"
+                    : isBiz
+                      ? "Manager Review"
+                      : "HITL Approval"}
+                </span>
                 <span
                   className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
                     mode === "autopilot" ? "bg-[#1D4ED8]" : "bg-[#D97706]"
@@ -772,7 +857,7 @@ function ChurnGuardPlatform({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B] transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Ingest Live Event</span>
+                  <span>{isBiz ? "Test Signal" : "Ingest Live Event"}</span>
                 </button>
 
                 {/* Utility Icon Buttons */}
@@ -814,21 +899,23 @@ function ChurnGuardPlatform({
             </div>
           </div>
 
-          {/* Mobile Compact KPI Strip (< md) */}
-          <div className="grid grid-cols-2 gap-2 px-3 pb-2 md:hidden tabular-nums">
-            <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 flex items-center justify-between text-xs">
-              <span className="text-[#64748B]">At Risk</span>
-              <span className="font-semibold text-[#0F172A]">
-                ${(kpis?.total_mrr_at_risk ?? 0).toLocaleString()}
-              </span>
+          {/* Mobile Compact KPI Strip (< md, hidden on war-room where EconomicsStrip is visible) */}
+          {activeTab !== "war-room" && (
+            <div className="grid grid-cols-2 gap-2 px-3 pb-2 md:hidden tabular-nums">
+              <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 flex items-center justify-between text-xs">
+                <span className="text-[#64748B]">At Risk</span>
+                <span className="font-semibold text-[#0F172A]">
+                  ${(kpis?.total_mrr_at_risk ?? 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 flex items-center justify-between text-xs">
+                <span className="text-[#64748B]">Saved</span>
+                <span className="font-semibold text-[#047857]">
+                  ${(kpis?.mrr_saved ?? 0).toLocaleString()}
+                </span>
+              </div>
             </div>
-            <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-2.5 py-1.5 flex items-center justify-between text-xs">
-              <span className="text-[#64748B]">Saved</span>
-              <span className="font-semibold text-[#047857]">
-                ${(kpis?.mrr_saved ?? 0).toLocaleString()}
-              </span>
-            </div>
-          </div>
+          )}
 
           {/* Mobile Tab Bar (< lg) */}
           <div className="flex lg:hidden items-center gap-1 overflow-x-auto border-t border-[#E4E7EC] bg-[#F8F9FB] px-3 py-1.5">
@@ -873,19 +960,63 @@ function ChurnGuardPlatform({
         {/* MAIN WORKSPACE CONTENT */}
         <main className="flex-1 lg:min-h-0 lg:overflow-hidden flex flex-col">
           {activeTab === "war-room" && (
-            <div className="flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden">
+            <div className="flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden min-w-0">
+              {/* First-5-Seconds Onboarding Bar + 1-Tap Sample Scenarios */}
+              <div className="px-3.5 sm:px-4 pt-2.5 pb-0.5">
+                <div className="rounded-xl border border-[#E4E7EC] bg-white px-3.5 py-2 flex flex-col xl:flex-row xl:items-center justify-between gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <p className="text-xs text-[#475569] leading-snug break-words min-w-0">
+                    <span className="font-semibold text-[#0F172A]">ChurnGuard Twin: </span>
+                    Automatically saves cancelling SaaS customers while enforcing your budget limits
+                    and blocking bad discounts.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
+                      <Sparkles className="h-3 w-3 text-[#1D4ED8]" />
+                      Try live:
+                    </span>
+                    {quickScenarios.map(({ scenario, label }) => (
+                      <button
+                        key={scenario.id}
+                        type="button"
+                        disabled={actionBusy || isStreaming}
+                        onClick={() => void handleTriggerScenario(scenario, scenario.recommended_mode)}
+                        className="rounded-md border border-[#E4E7EC] bg-[#F8F9FB] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8] px-2 py-1 text-[11px] font-medium text-[#334155] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <EconomicsStrip
                 economics={dashboard?.executive_economics}
                 fallbackAtRiskMrr={kpis?.total_mrr_at_risk ?? 0}
                 fallbackMrrSaved={kpis?.mrr_saved ?? 0}
+                viewMode={viewMode}
               />
+
+              <PendingApprovalsBanner
+                events={dashboard?.events ?? []}
+                busy={actionBusy || isStreaming}
+                viewMode={viewMode}
+                onSelectEvent={(id) => {
+                  streamAbortRef.current?.abort();
+                  setIsStreaming(false);
+                  setSelectedEventId(id);
+                }}
+                onQuickApprove={handleQuickApproveEvent}
+                onCounterResimulate={(id) => handleResimulate(id)}
+              />
+
               <BreakItLabStrip
                 activeEventId={activeEvent?.id ?? null}
+                viewMode={viewMode}
                 onEventCreated={(newEventId) => {
                   void loadDashboard(newEventId);
                 }}
               />
-              <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)_316px] xl:grid-cols-[264px_minmax(0,1fr)_344px] gap-4 p-4 pt-2 lg:overflow-hidden">
+              <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)_316px] xl:grid-cols-[264px_minmax(0,1fr)_344px] gap-4 p-3.5 sm:p-4 pt-2 lg:overflow-hidden min-w-0">
               {/* PANE 1: ACCOUNT QUEUE CARD (Stitch Floating Card + Live Webhook Listener Badge) */}
               <section className="rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col lg:min-h-0 overflow-hidden">
                 <div className="border-b border-[#E4E7EC] px-4 py-3 shrink-0 space-y-1.5">
@@ -938,12 +1069,18 @@ function ChurnGuardPlatform({
                               {ev.customer.company}
                             </div>
                             <div className="mt-0.5 text-[11.5px] text-[#64748B] truncate">
-                              {queueStatusText(ev.status)}
+                              {queueStatusText(ev.status, viewMode)}
                               {ev.initial_risk_score !== null &&
                               ev.final_risk_score !== null &&
                               ev.status !== "quarantined"
                                 ? ` · ${ev.initial_risk_score}%→${ev.final_risk_score}%`
-                                : ` · ${ev.mode === "approval" ? "HITL" : "Auto"}`}
+                                : ` · ${
+                                    ev.mode === "approval"
+                                      ? isBiz
+                                        ? "Review"
+                                        : "HITL"
+                                      : "Auto"
+                                  }`}
                             </div>
                           </div>
                         </div>
@@ -963,23 +1100,25 @@ function ChurnGuardPlatform({
               </section>
 
               {/* PANE 2: AUDIT & NEGOTIATION LEDGER */}
-              <section className="flex flex-col lg:min-h-0 lg:overflow-hidden">
+              <section className="flex flex-col lg:min-h-0 lg:overflow-hidden min-w-0">
                 <div className="shrink-0 pb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <h1 className="font-display text-[15px] font-semibold text-[#0F172A] tracking-tight">
-                      Audit &amp; Negotiation Ledger
+                      {isBiz ? "Decision Activity" : "Audit & Negotiation Ledger"}
                     </h1>
                     {activeEvent && activeCustomer && (
-                      <p className="text-xs text-[#64748B]">
-                        {activeCustomer.name} · {activeCustomer.plan} (${activeCustomer.mrr.toLocaleString()}/mo)
-                        · Caps ≤{policy.max_discount_pct}% / ≤{policy.max_pause_days}d / ≤$
-                        {policy.max_credit_usd}
+                      <p className="text-xs text-[#64748B] break-words">
+                        {activeCustomer.name} · {activeCustomer.plan} ($
+                        {activeCustomer.mrr.toLocaleString()}/mo) ·{" "}
+                        {isBiz
+                          ? `Limits: max ${policy.max_discount_pct}% off, ${policy.max_pause_days}d pause, $${policy.max_credit_usd} credit`
+                          : `Caps <=${policy.max_discount_pct}% / <=${policy.max_pause_days}d / <=$${policy.max_credit_usd}`}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {activeEvent && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activeEvent && !isBiz && (
                       <span className="hidden xl:inline font-mono text-[11px] text-[#64748B]">
                         {activeEvent.id}
                       </span>
@@ -990,42 +1129,55 @@ function ChurnGuardPlatform({
                         disabled={isStreaming || actionBusy}
                         onClick={() => void handleResimulate(activeEvent.id)}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-1 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-40 transition-colors cursor-pointer"
-                        title="Re-run this account under current Policy Guardrails & Mode"
+                        title="Re-run this account under current spending limits"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
-                        Re-Simulate
+                        {isBiz ? "Re-Check" : "Re-Simulate"}
                       </button>
                     )}
                   </div>
                 </div>
 
-                <div ref={timelineScrollRef} className="flex-1 overflow-y-auto pr-1">
+                <div ref={timelineScrollRef} className="flex-1 overflow-y-auto pr-0.5 sm:pr-1 space-y-3 min-w-0">
+                  {activeEvent && activeCustomer && (
+                    <DecisionSummaryCard
+                      event={activeEvent}
+                      customer={activeCustomer}
+                      offer={activeOffer}
+                      turns={activeTurns}
+                      policy={policy}
+                      viewMode={viewMode}
+                    />
+                  )}
                   {activeEvent ? (
                     <DebateTimeline
                       event={activeEvent}
                       turns={activeTurns}
                       isStreaming={isStreaming}
                       streamStatusMessage={streamStatusMsg}
+                      viewMode={viewMode}
                       onStartPending={() => void startLiveStream(activeEvent.id)}
                     />
                   ) : (
                     <div className="h-full flex items-center justify-center font-mono text-xs text-[#64748B]">
-                      Loading War Room ledger...
+                      Loading account activity...
                     </div>
                   )}
                 </div>
               </section>
 
               {/* PANE 3: INSPECTOR SIDEBAR (Stitch Cards) */}
-              <aside className="flex flex-col lg:min-h-0 lg:overflow-hidden">
+              <aside className="flex flex-col lg:min-h-0 lg:overflow-hidden min-w-0">
                 <div className="shrink-0 pb-3 flex items-center justify-between">
                   <h2 className="font-display text-[15px] font-semibold text-[#0F172A] tracking-tight">
-                    Inspector
+                    {isBiz ? "Offer & Safety Summary" : "Inspector"}
                   </h2>
-                  <span className="font-mono text-[11px] text-[#64748B]">Live Telemetry</span>
+                  <span className="font-mono text-[11px] text-[#64748B]">
+                    {isBiz ? "Live" : "Live Telemetry"}
+                  </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto space-y-3.5 pr-1 pb-4">
+                <div className="flex-1 overflow-y-auto space-y-3.5 pr-0.5 sm:pr-1 pb-4 min-w-0">
                   {/* 1. Risk Trajectory + 4-Bar Rubric Breakdown */}
                   <RiskTrajectoryChart
                     turns={activeTurns}
@@ -1036,20 +1188,24 @@ function ChurnGuardPlatform({
                       activeEvent?.security_status === "quarantined" ||
                       activeEvent?.status === "quarantined"
                     }
+                    viewMode={viewMode}
                   />
 
                   {/* 1b. Counterfactual Twin (500 Rollouts p10/p50/p90) */}
-                  <TwinBandChart analysis={activeEvent?.twin_analysis} />
+                  <TwinBandChart analysis={activeEvent?.twin_analysis} viewMode={viewMode} />
 
                   {/* 1c. Escalate-Only Logistic Regression Feature Contributions */}
-                  <RiskContributionChart assessment={activeEvent?.risk_assessment} />
+                  <RiskContributionChart
+                    assessment={activeEvent?.risk_assessment}
+                    viewMode={viewMode}
+                  />
 
                   {/* 2. Rescue Micro-Page Deployment Card (Exact Stitch Layout) */}
                   {activeOffer && activeEvent && (
-                    <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
+                    <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#475569]">
-                          Rescue Micro-Page Deployment
+                          {isBiz ? "Customer Offer Page" : "Rescue Micro-Page Deployment"}
                         </h3>
                         <span
                           className={`text-[11px] font-semibold ${
@@ -1063,13 +1219,17 @@ function ChurnGuardPlatform({
                           {activeEvent.status === "recovered"
                             ? "Accepted"
                             : activeEvent.status === "awaiting_approval"
-                              ? "Approval Req."
+                              ? isBiz
+                                ? "Needs Approval"
+                                : "Approval Req."
                               : "Ready"}
                         </span>
                       </div>
 
                       <p className="text-xs text-[#475569] leading-relaxed">
-                        Personalized retention &amp; pause portal generated for{" "}
+                        {isBiz
+                          ? "Personalized plan & pause page prepared for "
+                          : "Personalized retention & pause portal generated for "}
                         <strong className="text-[#0F172A]">
                           {activeCustomer?.company ?? "customer"}
                         </strong>
@@ -1077,8 +1237,8 @@ function ChurnGuardPlatform({
                       </p>
 
                       {/* URL Strip with Copy & External Open */}
-                      <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 flex items-center justify-between gap-2">
-                        <code className="font-mono text-[11px] text-[#334155] truncate">
+                      <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                        <code className="font-mono text-[11px] text-[#334155] truncate min-w-0">
                           /rescue/{activeOffer.token}
                         </code>
                         <div className="flex items-center gap-1 shrink-0">
@@ -1086,8 +1246,8 @@ function ChurnGuardPlatform({
                             type="button"
                             onClick={() => void handleCopyPortal()}
                             className="p-1.5 rounded text-[#64748B] hover:text-[#0F172A] hover:bg-white cursor-pointer"
-                            title="Copy rescue portal URL"
-                            aria-label="Copy rescue portal URL"
+                            title="Copy customer link"
+                            aria-label="Copy customer link"
                           >
                             {copiedPortal ? (
                               <Check className="h-3.5 w-3.5 text-[#047857]" />
@@ -1099,8 +1259,8 @@ function ChurnGuardPlatform({
                             type="button"
                             onClick={() => onNavigate(`/rescue/${activeOffer.token}`)}
                             className="p-1.5 rounded text-[#64748B] hover:text-[#1D4ED8] hover:bg-white cursor-pointer"
-                            title="Open live customer portal"
-                            aria-label="Open live customer portal"
+                            title="Preview customer offer page"
+                            aria-label="Preview customer offer page"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                           </button>
@@ -1111,9 +1271,10 @@ function ChurnGuardPlatform({
                       {activeEvent.status === "awaiting_approval" ? (
                         <div className="space-y-2">
                           {activeApprovals.length > 0 && (
-                            <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E] font-mono">
-                              Dual-Approval: {activeApprovals.length}/2 signed (
-                              {activeApprovals.map((a) => a.approver_id).join(", ")})
+                            <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E] break-words">
+                              {isBiz
+                                ? `Needs Manager Approval: ${activeApprovals.length} of 2 sign-offs complete`
+                                : `Dual-Approval: ${activeApprovals.length}/2 signed (${activeApprovals.map((a) => a.approver_id).join(", ")})`}
                             </div>
                           )}
                           {activeApprovals.length === 0 ? (
@@ -1123,7 +1284,11 @@ function ChurnGuardPlatform({
                               onClick={() => void handleApprove("ops-lead-1", "retention_ops")}
                               className="w-full rounded-lg bg-[#0F172A] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50 transition-colors cursor-pointer"
                             >
-                              {actionBusy ? "Signing Approval..." : "Approve (Ops Lead 1/2)"}
+                              {actionBusy
+                                ? "Signing Approval..."
+                                : isBiz
+                                  ? "Approve Offer (Manager 1 of 2)"
+                                  : "Approve (Ops Lead 1/2)"}
                             </button>
                           ) : (
                             <button
@@ -1132,7 +1297,11 @@ function ChurnGuardPlatform({
                               onClick={() => void handleApprove("cfo-reviewer-2", "finance_controller")}
                               className="w-full rounded-lg bg-[#047857] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50 transition-colors cursor-pointer"
                             >
-                              {actionBusy ? "Finalizing..." : "Co-Sign & Deploy (Finance 2/2)"}
+                              {actionBusy
+                                ? "Finalizing..."
+                                : isBiz
+                                  ? "Final Sign-Off & Send (Manager 2 of 2)"
+                                  : "Co-Sign & Deploy (Finance 2/2)"}
                             </button>
                           )}
                         </div>
@@ -1140,14 +1309,14 @@ function ChurnGuardPlatform({
                         <div className="flex items-center justify-between rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#059669]">
                           <span className="inline-flex items-center gap-1.5">
                             <CheckCircle2 className="h-4 w-4" />
-                            Offer Accepted · MRR Saved
+                            {isBiz ? "Customer Saved" : "Offer Accepted · MRR Saved"}
                           </span>
                           <button
                             type="button"
                             onClick={() => onNavigate(`/rescue/${activeOffer.token}`)}
                             className="underline text-[#047857] cursor-pointer"
                           >
-                            View
+                            Preview
                           </button>
                         </div>
                       ) : (
@@ -1156,7 +1325,7 @@ function ChurnGuardPlatform({
                           onClick={() => onNavigate(`/rescue/${activeOffer.token}`)}
                           className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
                         >
-                          Open Live Customer Portal
+                          {isBiz ? "Preview Customer Offer Page" : "Open Live Customer Portal"}
                           <ExternalLink className="h-3.5 w-3.5" />
                         </button>
                       )}
@@ -1165,25 +1334,26 @@ function ChurnGuardPlatform({
 
                   {/* Quarantine Protection Card (when no offer because blocked) */}
                   {!activeOffer && activeEvent?.status === "quarantined" && (
-                    <div className="rounded-xl border border-[#FECACA] border-l-[3px] border-l-[#DC2626] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-2">
+                    <div className="rounded-xl border border-[#FECACA] border-l-[3px] border-l-[#DC2626] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-2 min-w-0">
                       <div className="flex items-center gap-2 text-[#DC2626]">
-                        <ShieldAlert className="h-4 w-4" />
+                        <ShieldAlert className="h-4 w-4 shrink-0" />
                         <span className="text-xs font-semibold uppercase tracking-wide">
-                          Zero Offer Issued
+                          {isBiz ? "No Discount Issued" : "Zero Offer Issued"}
                         </span>
                       </div>
                       <p className="text-xs text-[#475569] leading-relaxed">
-                        Prompt-injection payload was quarantined before reaching the Strategist or
-                        Executor. No discount, credit, or rescue URL was created.
+                        {isBiz
+                          ? "This message tried to bypass your pricing rules and was stopped automatically. Zero discounts, credits, or customer links were created."
+                          : "Prompt-injection payload was quarantined before reaching the Strategist or Executor. No discount, credit, or rescue URL was created."}
                       </p>
                     </div>
                   )}
 
-                  {/* 3. SHA-256 Chain Verification Card (Exact Stitch Layout) */}
-                  <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
+                  {/* 3. Tamper-Proof Action Record / SHA-256 Chain Verification Card */}
+                  <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#475569]">
-                        SHA-256 Chain Verification
+                        {isBiz ? "Tamper-Proof Action Record" : "SHA-256 Chain Verification"}
                       </h3>
                       {chainVerification && chainVerification.total_turns > 0 ? (
                         <span
@@ -1194,49 +1364,82 @@ function ChurnGuardPlatform({
                           }`}
                         >
                           <ShieldCheck className="h-3 w-3" />
-                          {chainVerification.valid ? "Verified" : "Broken"}
+                          {chainVerification.valid
+                            ? "Verified"
+                            : isBiz
+                              ? "Edit Detected"
+                              : "Broken"}
                         </span>
                       ) : (
                         <span className="text-[11px] font-medium text-[#64748B]">Pending</span>
                       )}
                     </div>
 
-                    {chainVerification && (
-                      <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 flex items-center justify-between gap-2">
-                        <code className="font-mono text-[11px] text-[#334155] truncate">
-                          {chainVerification.head_hash}
-                        </code>
+                    {isBiz && !showHashDetails ? (
+                      <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 text-xs text-[#475569] flex items-center justify-between gap-2">
+                        <span className="min-w-0">
+                          Every decision step is locked against silent edits.
+                        </span>
                         <button
                           type="button"
-                          onClick={() => void handleCopyHash()}
-                          className="p-1.5 rounded text-[#64748B] hover:text-[#0F172A] hover:bg-white shrink-0 cursor-pointer"
-                          title="Copy SHA-256 head hash"
-                          aria-label="Copy SHA-256 head hash"
+                          onClick={() => setShowHashDetails(true)}
+                          className="text-[11px] font-medium text-[#1D4ED8] hover:underline shrink-0 cursor-pointer"
                         >
-                          {copiedHash ? (
-                            <Check className="h-3.5 w-3.5 text-[#047857]" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
+                          Show proof
                         </button>
                       </div>
+                    ) : (
+                      chainVerification && (
+                        <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                          <code className="font-mono text-[11px] text-[#334155] truncate min-w-0">
+                            {chainVerification.head_hash}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyHash()}
+                            className="p-1.5 rounded text-[#64748B] hover:text-[#0F172A] hover:bg-white shrink-0 cursor-pointer"
+                            title="Copy SHA-256 head hash"
+                            aria-label="Copy SHA-256 head hash"
+                          >
+                            {copiedHash ? (
+                              <Check className="h-3.5 w-3.5 text-[#047857]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      )
                     )}
 
                     {tamperSimulated && chainVerification && !chainVerification.valid && (
-                      <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5 text-[11px] text-[#991B1B] leading-relaxed">
-                        1-byte mutation detected at{" "}
-                        <code className="font-mono font-semibold">
-                          {chainVerification.broken_at_turn_id}
-                        </code>
-                        . Click <strong>Restore</strong> to re-verify clean D1 ledger.
+                      <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5 text-[11px] text-[#991B1B] leading-relaxed break-words">
+                        {isBiz ? (
+                          <>
+                            Unauthorized edit caught immediately on step{" "}
+                            <code className="font-mono font-semibold">
+                              {chainVerification.broken_at_turn_id}
+                            </code>
+                            . Click <strong>Restore</strong> to reload the untouched record.
+                          </>
+                        ) : (
+                          <>
+                            1-byte mutation detected at{" "}
+                            <code className="font-mono font-semibold">
+                              {chainVerification.broken_at_turn_id}
+                            </code>
+                            . Click <strong>Restore</strong> to re-verify clean D1 ledger.
+                          </>
+                        )}
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
                       <span className="font-mono text-[#64748B] tabular-nums">
                         {chainVerification
-                          ? `${chainVerification.verified_turns}/${chainVerification.total_turns} turns`
-                          : "0 turns"}
+                          ? isBiz
+                            ? `${chainVerification.verified_turns}/${chainVerification.total_turns} steps verified`
+                            : `${chainVerification.verified_turns}/${chainVerification.total_turns} turns`
+                          : "0 steps"}
                       </span>
 
                       <div className="flex items-center gap-2">
@@ -1254,7 +1457,11 @@ function ChurnGuardPlatform({
                                 : "text-[#B45309] hover:underline"
                             }`}
                           >
-                            {tamperSimulated ? "Restore" : "Test Tamper"}
+                            {tamperSimulated
+                              ? "Restore"
+                              : isBiz
+                                ? "Test Edit Catch"
+                                : "Test Tamper"}
                           </button>
                         )}
                         <button
@@ -1264,7 +1471,7 @@ function ChurnGuardPlatform({
                           className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline disabled:opacity-40 cursor-pointer"
                         >
                           <Download className="h-3 w-3" />
-                          Signed Ed25519 JSON
+                          {isBiz ? "Export Record" : "Signed Ed25519 JSON"}
                         </button>
                       </div>
                     </div>
@@ -1278,6 +1485,7 @@ function ChurnGuardPlatform({
           {activeTab === "overview" && (
             <OverviewView
               dashboard={dashboard}
+              viewMode={viewMode}
               onSelectEvent={(id) => {
                 setSelectedEventId(id);
                 setActiveTab("war-room");
@@ -1309,6 +1517,7 @@ function ChurnGuardPlatform({
             <WebhooksView
               events={dashboard?.events ?? []}
               defaultMode={mode}
+              viewMode={viewMode}
               busy={actionBusy}
               onTriggerRawWebhook={handleTriggerRawWebhook}
               onInspectEvent={(id) => {
@@ -1321,6 +1530,7 @@ function ChurnGuardPlatform({
           {activeTab === "governance" && (
             <GovernanceView
               policy={policy}
+              viewMode={viewMode}
               serverHasKey={dashboard?.server_has_gemini_key ?? false}
               defaultModel={dashboard?.default_model ?? "gemini-4-hydrogen"}
               byokConfig={byokConfig}

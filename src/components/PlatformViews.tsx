@@ -39,6 +39,7 @@ import {
 } from "../lib/api";
 import { MandatePanel } from "./MandatePanel";
 import { OutboundWebhooksPanel } from "./OutboundWebhooksPanel";
+import type { UiViewMode } from "../lib/viewMode";
 
 export type PlatformTab =
   | "overview"
@@ -104,6 +105,7 @@ function statusHumanLabel(status: EventStatus): string {
  * ========================================================================== */
 interface OverviewViewProps {
   dashboard: DashboardResponse | null;
+  viewMode: UiViewMode;
   onSelectEvent: (eventId: string) => void;
   onNavigateTab: (tab: PlatformTab) => void;
   onOpenNewRun: () => void;
@@ -111,27 +113,31 @@ interface OverviewViewProps {
 
 export function OverviewView({
   dashboard,
+  viewMode,
   onSelectEvent,
   onNavigateTab,
   onOpenNewRun,
 }: OverviewViewProps) {
+  const isBiz = viewMode === "business";
   const kpis = dashboard?.kpis;
   const events = dashboard?.events ?? [];
   const protectedArr = (kpis?.mrr_saved ?? 0) * 12;
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-6">
-      <div className="max-w-6xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-6">
+      <div className="max-w-6xl mx-auto space-y-6 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A]">
               Revenue Retention Overview
             </h1>
             <p className="mt-0.5 text-sm text-[#64748B]">
-              Real-time autonomous retention governance across Cloudflare Workers &amp; D1.
+              {isBiz
+                ? "Automatically saves cancelling SaaS customers while enforcing your budget limits and blocking bad discounts."
+                : "Real-time autonomous retention governance across Cloudflare Workers & D1."}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onNavigateTab("customers")}
@@ -146,7 +152,7 @@ export function OverviewView({
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
             >
               <Zap className="h-3.5 w-3.5" />
-              Ingest Live Event
+              {isBiz ? "Test Customer Signal" : "Ingest Live Event"}
             </button>
           </div>
         </div>
@@ -154,43 +160,55 @@ export function OverviewView({
         {/* 4 Financial & Security KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 tabular-nums">
           <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="text-xs font-medium text-[#64748B]">Protected Annual ARR</div>
+            <div className="text-xs font-medium text-[#64748B]">
+              {isBiz ? "Protected Annual Revenue" : "Protected Annual ARR"}
+            </div>
             <div className="mt-2 font-display text-2xl font-bold text-[#059669]">
               ${protectedArr.toLocaleString()}
             </div>
             <div className="mt-1 text-xs text-[#64748B]">
-              ${(kpis?.mrr_saved ?? 0).toLocaleString()}/mo recovered · {kpis?.recovered_count ?? 0}{" "}
+              ${(kpis?.mrr_saved ?? 0).toLocaleString()}/mo saved · {kpis?.recovered_count ?? 0}{" "}
               accepted
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="text-xs font-medium text-[#64748B]">Active MRR at Risk</div>
+            <div className="text-xs font-medium text-[#64748B]">
+              {isBiz ? "Monthly Revenue at Risk" : "Active MRR at Risk"}
+            </div>
             <div className="mt-2 font-display text-2xl font-bold text-[#0F172A]">
               ${(kpis?.total_mrr_at_risk ?? 0).toLocaleString()}
             </div>
             <div className="mt-1 text-xs text-[#64748B]">
-              {kpis?.awaiting_approval_count ?? 0} awaiting operator approval
+              {kpis?.awaiting_approval_count ?? 0} awaiting manager approval
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="text-xs font-medium text-[#64748B]">Avg. Simulated Risk Drop</div>
+            <div className="text-xs font-medium text-[#64748B]">
+              {isBiz ? "Avg. Cancel Risk Drop" : "Avg. Simulated Risk Drop"}
+            </div>
             <div className="mt-2 font-display text-2xl font-bold text-[#1D4ED8]">
               -{kpis?.avg_risk_reduction ?? 0} pts
             </div>
             <div className="mt-1 text-xs text-[#64748B]">
-              Deterministic 4-dimension Twin Rubric
+              {isBiz
+                ? "Pre-tested before emailing the customer"
+                : "Deterministic 4-dimension Twin Rubric"}
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="text-xs font-medium text-[#64748B]">Attacks Quarantined</div>
+            <div className="text-xs font-medium text-[#64748B]">
+              {isBiz ? "Blocked Discount Tricks" : "Attacks Quarantined"}
+            </div>
             <div className="mt-2 font-display text-2xl font-bold text-[#DC2626]">
               {kpis?.attacks_blocked ?? 0}
             </div>
             <div className="mt-1 text-xs text-[#64748B]">
-              Blocked before LLM context injection
+              {isBiz
+                ? "Stopped before reaching AI or billing"
+                : "Blocked before LLM context injection"}
             </div>
           </div>
         </div>
@@ -459,8 +477,8 @@ export function CustomersView({
   });
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-6">
-      <div className="max-w-6xl mx-auto space-y-5">
+    <div className="h-full overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-6">
+      <div className="max-w-6xl mx-auto space-y-5 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A]">
@@ -871,8 +889,8 @@ export function RescueOffersView({ onOpenPortal, onInspectEvent }: RescueOffersV
   const stagedCount = offers.filter((o) => o.event_status === "awaiting_approval").length;
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-6">
-      <div className="max-w-6xl mx-auto space-y-5">
+    <div className="h-full overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-6">
+      <div className="max-w-6xl mx-auto space-y-5 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A]">
@@ -1022,6 +1040,7 @@ export function RescueOffersView({ onOpenPortal, onInspectEvent }: RescueOffersV
 interface WebhooksViewProps {
   events: DashboardEventSummary[];
   defaultMode: EventMode;
+  viewMode: UiViewMode;
   busy: boolean;
   onTriggerRawWebhook: (payload: Record<string, unknown>, mode: EventMode) => Promise<void>;
   onInspectEvent: (eventId: string) => void;
@@ -1046,10 +1065,12 @@ const DEFAULT_WEBHOOK_SAMPLE = {
 export function WebhooksView({
   events,
   defaultMode,
+  viewMode,
   busy,
   onTriggerRawWebhook,
   onInspectEvent,
 }: WebhooksViewProps) {
+  const isBiz = viewMode === "business";
   const [payloadText, setPayloadText] = useState(() =>
     JSON.stringify(DEFAULT_WEBHOOK_SAMPLE, null, 2)
   );
@@ -1090,25 +1111,37 @@ export function WebhooksView({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+    <div className="h-full overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-6">
+      <div className="max-w-6xl mx-auto space-y-6 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0">
             <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A]">
-              Inbound Stripe &amp; Signed Outbound Webhooks
+              {isBiz
+                ? "Billing Integrations & Team Alerts"
+                : "Inbound Stripe & Signed Outbound Webhooks"}
             </h1>
-            <p className="mt-0.5 text-sm text-[#64748B]">
-              Ingest raw-byte HMAC-verified Stripe events (<code className="font-mono">/api/webhooks/stripe</code>),
-              test custom JSON payloads, and send SSRF-safe HMAC-signed outbound events.
+            <p className="mt-0.5 text-sm text-[#64748B] break-words">
+              {isBiz ? (
+                <>
+                  Connect Stripe payment alerts, test incoming customer cancel notices, and push
+                  instant signed alerts to Slack, Discord, or webhook.site.
+                </>
+              ) : (
+                <>
+                  Ingest raw-byte HMAC-verified Stripe events (
+                  <code className="font-mono">/api/webhooks/stripe</code>), test custom JSON
+                  payloads, and send SSRF-safe HMAC-signed outbound events.
+                </>
+              )}
             </p>
           </div>
-          <div className="flex items-center gap-2 rounded-lg border border-[#E4E7EC] bg-white px-3 py-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#059669]" />
-            <code className="font-mono text-xs text-[#0F172A]">{endpointUrl}</code>
+          <div className="flex items-center gap-2 rounded-lg border border-[#E4E7EC] bg-white px-3 py-1.5 max-w-full min-w-0">
+            <span className="h-2 w-2 rounded-full bg-[#059669] shrink-0" />
+            <code className="font-mono text-xs text-[#0F172A] break-all min-w-0">{endpointUrl}</code>
             <button
               type="button"
               onClick={() => void handleCopyEndpoint()}
-              className="text-[#1D4ED8] hover:text-[#1E40AF] cursor-pointer"
+              className="text-[#1D4ED8] hover:text-[#1E40AF] cursor-pointer shrink-0"
               aria-label="Copy webhook URL"
             >
               {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -1116,14 +1149,14 @@ export function WebhooksView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
           {/* Left: Interactive Live Webhook Tester */}
-          <div className="lg:col-span-7 rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="lg:col-span-7 rounded-xl border border-[#E4E7EC] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Terminal className="h-4 w-4 text-[#1D4ED8]" />
+                <Terminal className="h-4 w-4 text-[#1D4ED8] shrink-0" />
                 <h2 className="font-display text-sm font-semibold text-[#0F172A]">
-                  Interactive Webhook Tester
+                  {isBiz ? "Test an Incoming Billing Event" : "Interactive Webhook Tester"}
                 </h2>
               </div>
               <div className="inline-flex rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] p-0.5 text-[11px]">
@@ -1134,7 +1167,7 @@ export function WebhooksView({
                     mode === "autopilot" ? "bg-[#0F172A] text-white" : "text-[#475569]"
                   }`}
                 >
-                  Auto-Pilot
+                  {isBiz ? "Auto-Send" : "Auto-Pilot"}
                 </button>
                 <button
                   type="button"
@@ -1143,7 +1176,7 @@ export function WebhooksView({
                     mode === "approval" ? "bg-[#D97706] text-white" : "text-[#475569]"
                   }`}
                 >
-                  Approval
+                  {isBiz ? "Manager Review" : "Approval"}
                 </button>
               </div>
             </div>
@@ -1165,13 +1198,17 @@ export function WebhooksView({
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50 cursor-pointer"
             >
               <Zap className="h-3.5 w-3.5" />
-              {busy ? "Delivering Webhook..." : "POST /api/webhook & Launch War Room"}
+              {busy
+                ? "Sending Event..."
+                : isBiz
+                  ? "Send Sample Event & Run Save Check"
+                  : "POST /api/webhook & Launch War Room"}
             </button>
           </div>
 
           {/* Right: SSRF-Safe Outbound Webhooks + Recent Deliveries */}
-          <div className="lg:col-span-5 space-y-5">
-            <OutboundWebhooksPanel />
+          <div className="lg:col-span-5 space-y-5 min-w-0">
+            <OutboundWebhooksPanel viewMode={viewMode} />
 
             <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
               <h2 className="font-display text-sm font-semibold text-[#0F172A]">
@@ -1224,6 +1261,7 @@ export function WebhooksView({
  * ========================================================================== */
 interface GovernanceViewProps {
   policy: PolicyConfig;
+  viewMode: UiViewMode;
   serverHasKey: boolean;
   defaultModel: string;
   byokConfig: ByokSessionConfig | null;
@@ -1243,6 +1281,7 @@ function parseGovernanceDraft(raw: string, fallback: number, min: number, max: n
 
 export function GovernanceView({
   policy,
+  viewMode,
   serverHasKey,
   defaultModel,
   byokConfig,
@@ -1251,6 +1290,7 @@ export function GovernanceView({
   onOpenByok,
   onResetDemo,
 }: GovernanceViewProps) {
+  const isBiz = viewMode === "business";
   const [discountText, setDiscountText] = useState(String(policy.max_discount_pct));
   const [pauseText, setPauseText] = useState(String(policy.max_pause_days));
   const [creditText, setCreditText] = useState(String(policy.max_credit_usd));
@@ -1299,23 +1339,26 @@ export function GovernanceView({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-6">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-6">
+      <div className="max-w-5xl mx-auto space-y-6 min-w-0">
         <div>
           <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A]">
-            Governance, Policy Caps &amp; Inference Security
+            {isBiz
+              ? "Company Spending Limits & AI Safety"
+              : "Governance, Policy Caps & Inference Security"}
           </h1>
           <p className="mt-0.5 text-sm text-[#64748B]">
-            Deterministic TypeScript rules enforced on every agent turn - independent of LLM prompt
-            compliance.
+            {isBiz
+              ? "Hard finance rules enforced outside the AI on every customer offer so no bad discount can slip through."
+              : "Deterministic TypeScript rules enforced on every agent turn - independent of LLM prompt compliance."}
           </p>
         </div>
 
-        <MandatePanel />
+        <MandatePanel viewMode={viewMode} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
           {/* Policy Editor */}
-          <div className="lg:col-span-7 rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5">
+          <div className="lg:col-span-7 rounded-xl border border-[#E4E7EC] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 text-[#1D4ED8]" />

@@ -1,4 +1,5 @@
 import type { SimulationTurnRecord, TwinRubric } from "../../shared/types";
+import type { UiViewMode } from "../lib/viewMode";
 
 interface RiskPoint {
   label: string;
@@ -11,6 +12,7 @@ interface RiskTrajectoryChartProps {
   finalRisk: number | null;
   exitThreshold: number;
   quarantined: boolean;
+  viewMode: UiViewMode;
 }
 
 function getLatestRubric(turns: SimulationTurnRecord[]): TwinRubric | null {
@@ -26,7 +28,7 @@ function buildRiskPoints(turns: SimulationTurnRecord[]): RiskPoint[] {
   for (const t of turns) {
     if (t.simulated_risk_score === null) continue;
     if (t.speaker === "triage") {
-      points.push({ label: "Triage", score: t.simulated_risk_score });
+      points.push({ label: "Start", score: t.simulated_risk_score });
     } else if (t.speaker === "customer_twin") {
       points.push({ label: `R${t.round_number}`, score: t.simulated_risk_score });
     } else if (t.speaker === "governor" && t.policy_check?.vetoed) {
@@ -42,7 +44,9 @@ export function RiskTrajectoryChart({
   finalRisk,
   exitThreshold,
   quarantined,
+  viewMode,
 }: RiskTrajectoryChartProps) {
+  const isBiz = viewMode === "business";
   const points = buildRiskPoints(turns);
   const latestRubric = getLatestRubric(turns);
 
@@ -71,16 +75,16 @@ export function RiskTrajectoryChart({
     initialRisk !== null && finalRisk !== null && !quarantined ? initialRisk - finalRisk : null;
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3.5 min-w-0">
       {/* Editorial Risk Trajectory Card - Stitch Porcelain Governance */}
-      <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <div className="flex items-center justify-between">
+      <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-w-0">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#475569]">
-            Risk Trajectory
+            {isBiz ? "Cancel Likelihood" : "Risk Trajectory"}
           </h3>
           {quarantined ? (
             <span className="rounded px-2 py-0.5 text-[11px] font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]">
-              Quarantined
+              {isBiz ? "Blocked" : "Quarantined"}
             </span>
           ) : delta !== null ? (
             <span
@@ -93,7 +97,9 @@ export function RiskTrajectoryChart({
               {delta >= 0 ? `-${delta} pts` : `+${Math.abs(delta)} pts`}
             </span>
           ) : (
-            <span className="text-[11px] font-mono text-[#64748B]">Exit ≤{exitThreshold}%</span>
+            <span className="text-[11px] font-mono text-[#64748B]">
+              {isBiz ? `Target <=${exitThreshold}%` : `Exit <=${exitThreshold}%`}
+            </span>
           )}
         </div>
 
@@ -112,10 +118,10 @@ export function RiskTrajectoryChart({
           ) : initialRisk !== null ? (
             <>
               <span className="font-display text-2xl font-bold text-[#0F172A]">{initialRisk}%</span>
-              <span className="text-xs text-[#64748B]">initial triage</span>
+              <span className="text-xs text-[#64748B]">initial check</span>
             </>
           ) : (
-            <span className="text-xs text-[#64748B]">Awaiting simulation data</span>
+            <span className="text-xs text-[#64748B]">Awaiting check data</span>
           )}
         </div>
 
@@ -158,7 +164,7 @@ export function RiskTrajectoryChart({
               textAnchor="start"
               className="fill-[#059669] text-[8.5px] font-mono"
             >
-              SAFE ≤{exitThreshold}%
+              SAFE &lt;={exitThreshold}%
             </text>
 
             {points.length > 1 && (
@@ -205,19 +211,19 @@ export function RiskTrajectoryChart({
                 textAnchor="middle"
                 className="fill-[#94A3B8] text-[10px] font-mono"
               >
-                Run simulation to plot trajectory
+                Run check to plot trend
               </text>
             )}
           </svg>
         </div>
       </div>
 
-      {/* 4-Bar Rubric Breakdown Card - Stitch Porcelain Governance */}
+      {/* 4-Bar Rubric Breakdown Card */}
       {latestRubric && (
-        <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <div className="flex items-center justify-between mb-3">
+        <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-w-0">
+          <div className="flex items-center justify-between mb-3 gap-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#475569]">
-              4-Bar Rubric Breakdown
+              {isBiz ? "Why This Offer Works" : "4-Bar Rubric Breakdown"}
             </h3>
             <span className="font-mono text-[11px] text-[#475569] tabular-nums">
               {latestRubric.total_score}/100
@@ -235,11 +241,11 @@ export function RiskTrajectoryChart({
               const barColor =
                 pct >= 75 ? "#059669" : pct >= 45 ? "#1D4ED8" : "#D97706";
               return (
-                <div key={row.label}>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-[#334155] font-medium">{row.label}</span>
-                    <span className="font-mono text-[11px] font-semibold text-[#0F172A] tabular-nums">
-                      {row.val}/{row.max} ({pct}%)
+                <div key={row.label} className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                    <span className="text-[#334155] font-medium truncate">{row.label}</span>
+                    <span className="font-mono text-[11px] font-semibold text-[#0F172A] tabular-nums shrink-0">
+                      {isBiz ? `${pct}%` : `${row.val}/${row.max} (${pct}%)`}
                     </span>
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
@@ -253,10 +259,12 @@ export function RiskTrajectoryChart({
             })}
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-[#F1F5F9] flex items-center justify-between text-[11px] text-[#64748B]">
-            <span>Deterministic formula</span>
+          <div className="mt-3 pt-2.5 border-t border-[#F1F5F9] flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#64748B]">
+            <span>{isBiz ? "Estimated remaining cancel risk" : "Deterministic formula"}</span>
             <span className="font-mono text-[#0F172A] tabular-nums">
-              100 − {latestRubric.total_score} = {latestRubric.computed_risk_score}% risk
+              {isBiz
+                ? `${latestRubric.computed_risk_score}%`
+                : `100 - ${latestRubric.total_score} = ${latestRubric.computed_risk_score}% risk`}
             </span>
           </div>
         </div>
