@@ -79,6 +79,7 @@ export function buildCanonicalReceiptBody(receipt: {
 /**
  * Builds and signs a canonical SHA-256 + Ed25519 receipt linked to `prev_hash`.
  */
+// Invariant: Every receipt hashes canonical sorted-key JSON linked to prev_hash and signs receipt_hash with Ed25519 so any 1-byte mutation fails verification.
 export async function createSignedReceipt(
   input: CreateReceiptInput,
   keyMaterial: SigningKeyMaterial

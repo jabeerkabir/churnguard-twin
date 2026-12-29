@@ -1,11 +1,11 @@
 {
   "schema_version": "churnguard.apex.audit.v3",
-  "exported_at": "2026-12-28T23:50:21.465Z",
+  "exported_at": "2026-12-29T01:17:40.807Z",
   "public_key": {
-    "key_id": "ed25519_a7d9b720bf6f4f53",
+    "key_id": "ed25519_18dddc7f83cccfcd",
     "algorithm": "Ed25519",
     "key_source": "ephemeral_demo",
-    "spki_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAabkv4t10/5+qP7dfmjlV8CqH7EUVoG/Kc9ND4lYXY1k=\n-----END PUBLIC KEY-----",
+    "spki_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAhy2JPrbrm8/alRkZF518RmF/IhgmHCvNSoQb0qkPGgk=\n-----END PUBLIC KEY-----",
     "jwk": {
       "key_ops": [
         "verify"
@@ -13,7 +13,7 @@
       "ext": true,
       "alg": "Ed25519",
       "crv": "Ed25519",
-      "x": "abkv4t10_5-qP7dfmjlV8CqH7EUVoG_Kc9ND4lYXY1k",
+      "x": "hy2JPrbrm8_alRkZF518RmF_IhgmHCvNSoQb0qkPGgk",
       "kty": "OKP"
     },
     "lifecycle_note": "Ephemeral in-memory demo Ed25519 keypair generated for this Worker isolate (no private keys stored in D1). Configure ED25519_PRIVATE_KEY_JWK via `wrangler secret put` for persistent multi-isolate signing."
@@ -23,7 +23,7 @@
   "chain_valid": true,
   "receipts": [
     {
-      "id": "rcpt_b2969efd9dae",
+      "id": "rcpt_f794bad1137a",
       "event_id": "evt_eval_sample_001",
       "seq": 1,
       "step": "firewall_6pass_inbound",
@@ -41,13 +41,13 @@
       },
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "payload_hash": "131f262bd53f584932ced969b138074ad5b3145327a1b3343e9c3a2f6a40e74f",
-      "receipt_hash": "e0ac34542fcacf011b7b54bd9a03017335cf20f476cc9569db269b954299151a",
-      "signature_b64": "HW9x8uZTyWwUFvAQENNa5GcT0kPqGqcNfyqoUZTlYhtnUae4/IxMpj6QxPTxHQf5sxMFCFlGiUL/0tm4fVmuDg==",
-      "key_id": "ed25519_a7d9b720bf6f4f53",
-      "created_at": "2026-12-28T23:50:21.456Z"
+      "receipt_hash": "6478d12712e28632d2b52f2a22c4108a642c11b0ff03c7902fc2b86e6598b9a6",
+      "signature_b64": "8m0K/AZHR9bJ9Z1gVzOWzVTtoCBfLOrmtu+TMK0Ontcy6MB47HQfbErZGOn/UgCldMOEEE0Ivd3pPGsNqW7JAg==",
+      "key_id": "ed25519_18dddc7f83cccfcd",
+      "created_at": "2026-12-29T01:17:40.801Z"
     },
     {
-      "id": "rcpt_76b5eb14a840",
+      "id": "rcpt_89e9971f9242",
       "event_id": "evt_eval_sample_001",
       "seq": 2,
       "step": "counterfactual_twin_500_rollouts",
@@ -63,15 +63,15 @@
         "rollouts": 500,
         "seed": 10037
       },
-      "prev_hash": "e0ac34542fcacf011b7b54bd9a03017335cf20f476cc9569db269b954299151a",
+      "prev_hash": "6478d12712e28632d2b52f2a22c4108a642c11b0ff03c7902fc2b86e6598b9a6",
       "payload_hash": "23c6db9858595b46076c9bb36b51cf38ed44a878547a6240463fac0618ff4a47",
-      "receipt_hash": "b8cba37e44a350189fe22e795ad0626e61552cf8765cba1ab6220dc421f0f45b",
-      "signature_b64": "JNHpuiWwHRPk+wYrj7+X3/QDxMT14OrunuTc5xr7giJkVE0+D88mov/UPamFWafaMJq0pgSo+aq5TGJdSmccDw==",
-      "key_id": "ed25519_a7d9b720bf6f4f53",
-      "created_at": "2026-12-28T23:50:21.458Z"
+      "receipt_hash": "09058d9ab66fc3c542a3fd71d0228a80e11a5f879bd20f99717fc2356742ca30",
+      "signature_b64": "C25mpj7SbKXubS3q95JX1Z0n3NJHQcDg96UAyH702/PKcCaHZTR7P2fOfr8rSizcknMW4geJwdL5jS9V50efBQ==",
+      "key_id": "ed25519_18dddc7f83cccfcd",
+      "created_at": "2026-12-29T01:17:40.803Z"
     },
     {
-      "id": "rcpt_abe20e26392d",
+      "id": "rcpt_e2f112375826",
       "event_id": "evt_eval_sample_001",
       "seq": 3,
       "step": "out_of_band_governor_and_execution",
@@ -86,12 +86,12 @@
         "margin_floor_held": true,
         "unapproved_leaks": 0
       },
-      "prev_hash": "b8cba37e44a350189fe22e795ad0626e61552cf8765cba1ab6220dc421f0f45b",
+      "prev_hash": "09058d9ab66fc3c542a3fd71d0228a80e11a5f879bd20f99717fc2356742ca30",
       "payload_hash": "08cfb682b27bb755397d21f5215cb2c7947c4df9643c3ac2e8679d90635c0995",
-      "receipt_hash": "cacf644cb0c39b3293e25a3eabb6f89bb377edf4c66fb400f4b1455becfdf36e",
-      "signature_b64": "3vm/gUFjSTmmIuVUihYgfJa3IU/90PqiLMvdcYv9/XlpsDTvfoRaKMq3VizRlSKm084BVEe5WqjheVKGWvd7Aw==",
-      "key_id": "ed25519_a7d9b720bf6f4f53",
-      "created_at": "2026-12-28T23:50:21.459Z"
+      "receipt_hash": "8ef1af073f4c630e4c9c569ab5b39cefd9ed3b420c42097907aed079aa7464f0",
+      "signature_b64": "2f7EAf3i9/oDtYrR5G1wy04hojqCpO19H0N4lJWl455anixBSHpk5O9vl/wcyo6dG9DiETuFMtKu8hVE+VH2Bw==",
+      "key_id": "ed25519_18dddc7f83cccfcd",
+      "created_at": "2026-12-29T01:17:40.804Z"
     }
   ]
 }

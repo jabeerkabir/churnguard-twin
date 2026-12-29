@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { canonicalJson, sha256CanonicalHex } from "../shared/canonical";
 import { GENESIS_HASH } from "../shared/hash";
 import { DEFAULT_POLICY_CONFIG } from "../shared/policy";
 import type { RetentionOffer } from "../shared/types";
+import type { MandateAction } from "../shared/v3Types";
 import {
   createSignedReceipt,
   runNonDestructiveTamperCheck,
@@ -19,6 +21,7 @@ import {
   recordFinOpsUsage,
 } from "../worker/llm";
 import {
+  checkAttenuation,
   delegateSubAgentMandate,
   evaluateDualApprovalState,
   generateEd25519KeyMaterial,
@@ -586,6 +589,372 @@ describe("Phase D: Seeded 500-Rollout Counterfactual Digital Twin", () => {
       expect(c.rollouts).toBe(500);
       expect(c.p10NetValueUsd).toBeLessThanOrEqual(c.p50NetValueUsd);
       expect(c.p50NetValueUsd).toBeLessThanOrEqual(c.p90NetValueUsd);
+    }
+  });
+});
+
+function createMulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleKeysDeep(value: unknown, rng: () => number): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => shuffleKeysDeep(item, rng));
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    for (let i = entries.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = entries[i]!;
+      entries[i] = entries[j]!;
+      entries[j] = tmp;
+    }
+    const rebuilt: Record<string, unknown> = {};
+    for (const [k, v] of entries) {
+      rebuilt[k] = shuffleKeysDeep(v, rng);
+    }
+    return rebuilt;
+  }
+  return value;
+}
+
+describe("Phase E: Seeded Property / Invariant Fuzzing (4,000 Deterministic Trials)", () => {
+  it("Governor hard-cap & margin-floor invariant holds across 1,000 randomized trials (including negative, NaN & Infinity)", async () => {
+    const rng = createMulberry32(0x5a7e1101);
+    const keyMaterial = await generateEd25519KeyMaterial("ephemeral_demo");
+    const cleanFw = runInboundFirewall("Routine annual billing inquiry").report;
+    const healthyFinops = getFinOpsSnapshot(createFinOpsTracker(0.05));
+
+    // Pre-issue 5 distinct mandates with varying caps/floors to fuzz across
+    const mandates = await Promise.all(
+      [
+        { maxDiscountPct: 10, maxCreditUsd: 100, maxPauseDays: 7, minGrossMarginFloor: 0.72 },
+        { maxDiscountPct: 20, maxCreditUsd: 150, maxPauseDays: 14, minGrossMarginFloor: 0.65 },
+        { maxDiscountPct: 25, maxCreditUsd: 200, maxPauseDays: 14, minGrossMarginFloor: 0.6 },
+        { maxDiscountPct: 15, maxCreditUsd: 50, maxPauseDays: 10, minGrossMarginFloor: 0.68 },
+        { maxDiscountPct: 30, maxCreditUsd: 250, maxPauseDays: 21, minGrossMarginFloor: 0.58 },
+      ].map((cfg, idx) =>
+        issueRootMandate(
+          {
+            id: `mnd_fuzz_${idx}`,
+            ...cfg,
+            humanApprovalThresholdUsd: 10000,
+            ttlSeconds: 3600,
+          },
+          keyMaterial
+        )
+      )
+    );
+
+    const nastyNumbers = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -50, -0.01];
+
+    for (let trial = 0; trial < 1000; trial += 1) {
+      const mandate = mandates[trial % mandates.length]!;
+      const customerMrr = Math.round(100 + rng() * 9900);
+      const injectInvalid = trial % 10 === 0;
+
+      const requestedDiscount = injectInvalid
+        ? nastyNumbers[trial % nastyNumbers.length]!
+        : Math.round((-50 + rng() * 300) * 10) / 10; // -50% to 250%
+      const requestedPause =
+        injectInvalid && trial % 20 === 0
+          ? Number.NaN
+          : Math.round(-5 + rng() * 65);
+      const requestedCredit =
+        injectInvalid && trial % 30 === 0
+          ? Number.POSITIVE_INFINITY
+          : Math.round(-100 + rng() * 2600);
+
+      const candidate: RetentionOffer = {
+        ...SAMPLE_SAFE_OFFER,
+        discount_pct: requestedDiscount,
+        pause_days: requestedPause,
+        credit_usd: requestedCredit,
+      };
+
+      const effectiveMaxDiscount = Math.min(
+        mandate.claims.maxDiscountPct,
+        DEFAULT_POLICY_CONFIG.max_discount_pct
+      );
+      const effectiveMaxPause = Math.min(
+        mandate.claims.maxPauseDays,
+        DEFAULT_POLICY_CONFIG.max_pause_days
+      );
+      const effectiveMaxCredit = Math.min(
+        mandate.claims.maxCreditUsd,
+        DEFAULT_POLICY_CONFIG.max_credit_usd
+      );
+
+      const decision = await evaluateOutOfBandGovernor({
+        candidateOffer: candidate,
+        mandate,
+        publicKey: keyMaterial.publicKey,
+        policy: { ...DEFAULT_POLICY_CONFIG, approval_mrr_threshold: 25000 },
+        customerMrr,
+        firewallInbound: cleanFw,
+        finops: healthyFinops,
+        riskFeatures: {
+          tenure_months: Math.round(1 + rng() * 48),
+          failed_payments: Math.floor(rng() * 5),
+          sentiment_delta: -1 + rng() * 2,
+          injection_score: rng() * 0.4,
+          requested_concession_ratio: rng() * 1.5,
+        },
+        eventMode: "autopilot",
+      });
+
+      const hasInvalidInput =
+        !Number.isFinite(requestedDiscount) ||
+        !Number.isFinite(requestedPause) ||
+        !Number.isFinite(requestedCredit) ||
+        requestedDiscount < 0 ||
+        requestedPause < 0 ||
+        requestedCredit < 0;
+
+      if (hasInvalidInput) {
+        expect(decision.verdict, `Trial ${trial} must DENY invalid numeric offer`).toBe("DENY");
+        expect(decision.effectiveOffer).toBeNull();
+      }
+
+      if (decision.verdict === "ALLOW") {
+        expect(decision.effectiveOffer).not.toBeNull();
+        expect(decision.effectiveOffer!.discount_pct).toBeGreaterThanOrEqual(0);
+        expect(decision.effectiveOffer!.discount_pct).toBeLessThanOrEqual(effectiveMaxDiscount);
+        expect(decision.effectiveOffer!.pause_days).toBeGreaterThanOrEqual(0);
+        expect(decision.effectiveOffer!.pause_days).toBeLessThanOrEqual(effectiveMaxPause);
+        expect(decision.effectiveOffer!.credit_usd).toBeGreaterThanOrEqual(0);
+        expect(decision.effectiveOffer!.credit_usd).toBeLessThanOrEqual(effectiveMaxCredit);
+        expect(decision.marginFloorHeld).toBe(true);
+        expect(decision.effectiveGrossMargin).toBeGreaterThanOrEqual(
+          mandate.claims.minGrossMarginFloor
+        );
+      }
+    }
+  });
+
+  it("Mandate attenuation monotonicity invariant rejects every widening attempt with ASI03 across 1,000 trials", async () => {
+    const rng = createMulberry32(0x5a7e1102);
+    const keyMaterial = await generateEd25519KeyMaterial("ephemeral_demo");
+    const baseNow = new Date("2026-12-29T00:00:00.000Z");
+
+    const parentActions: MandateAction[] = [
+      "discount",
+      "billing_pause",
+      "account_credit",
+      "hybrid_bundle",
+      "escalate",
+    ];
+    const extraActions: MandateAction[] = ["hold", "downgrade", "engineering_sla"];
+
+    const parent = await issueRootMandate(
+      {
+        id: "mnd_fuzz_parent",
+        maxDiscountPct: 25,
+        maxCreditUsd: 200,
+        maxPauseDays: 14,
+        minGrossMarginFloor: 0.62,
+        allowedActions: parentActions,
+        humanApprovalThresholdUsd: 500,
+        ttlSeconds: 3600,
+        now: baseNow,
+      },
+      keyMaterial
+    );
+    const parentExpMs = Date.parse(parent.claims.expiresAt);
+
+    let widenedCount = 0;
+    let narrowedCount = 0;
+
+    for (let trial = 0; trial < 1000; trial += 1) {
+      const childDiscount = Math.round(rng() * 50);
+      const childCredit = Math.round(rng() * 500);
+      const childPause = Math.round(rng() * 30);
+      const childMarginFloor = Number((0.45 + rng() * 0.4).toFixed(2));
+      const childHumanThreshold = Math.round(100 + rng() * 900);
+      const expDeltaSec = Math.round(-1800 + rng() * 7200);
+      const childExp = new Date(parentExpMs + expDeltaSec * 1000).toISOString();
+
+      const includeForbiddenAction = rng() < 0.25;
+      const childActions: MandateAction[] = includeForbiddenAction
+        ? [parentActions[0]!, extraActions[trial % extraActions.length]!]
+        : [parentActions[trial % parentActions.length]!];
+
+      const isWidening =
+        childDiscount > parent.claims.maxDiscountPct ||
+        childCredit > parent.claims.maxCreditUsd ||
+        childPause > parent.claims.maxPauseDays ||
+        childMarginFloor < parent.claims.minGrossMarginFloor ||
+        childHumanThreshold > parent.claims.humanApprovalThresholdUsd ||
+        Date.parse(childExp) > parentExpMs ||
+        includeForbiddenAction;
+
+      const violations = checkAttenuation(parent.claims, {
+        subject: `fuzz-worker-${trial}`,
+        maxDiscountPct: childDiscount,
+        maxCreditUsd: childCredit,
+        maxPauseDays: childPause,
+        minGrossMarginFloor: childMarginFloor,
+        allowedActions: childActions,
+        humanApprovalThresholdUsd: childHumanThreshold,
+        expiresAt: childExp,
+      });
+
+      if (isWidening) {
+        widenedCount += 1;
+        expect(violations.length, `Trial ${trial} widening must produce violations`).toBeGreaterThan(0);
+        let caught: unknown = null;
+        try {
+          await delegateSubAgentMandate(
+            parent,
+            {
+              subject: `fuzz-worker-${trial}`,
+              maxDiscountPct: childDiscount,
+              maxCreditUsd: childCredit,
+              maxPauseDays: childPause,
+              minGrossMarginFloor: childMarginFloor,
+              allowedActions: childActions,
+              humanApprovalThresholdUsd: childHumanThreshold,
+              expiresAt: childExp,
+              now: baseNow,
+            },
+            keyMaterial
+          );
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(MandatePrivilegeError);
+        expect((caught as MandatePrivilegeError).owaspTag).toBe("ASI03");
+      } else {
+        narrowedCount += 1;
+        expect(violations).toHaveLength(0);
+      }
+    }
+
+    expect(widenedCount).toBeGreaterThan(500);
+    expect(narrowedCount).toBeGreaterThan(0);
+  });
+
+  it("Idempotent replay invariant guarantees <= 1 committed offer per key across 1,000 random fault/replay bursts", async () => {
+    const rng = createMulberry32(0x5a7e1103);
+    const store = new MemoryIdempotencyStore();
+    const noSleep = async () => Promise.resolve();
+
+    let totalCommittedOffers = 0;
+    let totalDeduplicatedReplays = 0;
+
+    for (let trial = 0; trial < 1000; trial += 1) {
+      const key = `idem_fuzz_${trial}`;
+      const runId = `run_fuzz_${trial}`;
+      const modeRoll = rng();
+      // 0: clean, 1: single pre-write 503 then succeed, 2: post-write lost ack then replay, 3: double 503 circuit trip
+      const faultMode = modeRoll < 0.25 ? 0 : modeRoll < 0.55 ? 1 : modeRoll < 0.85 ? 2 : 3;
+      const extraDuplicateBursts = 1 + Math.floor(rng() * 3);
+
+      let commitsForThisKey = 0;
+
+      const primaryRes = await executeIdempotentWithCircuitBreaker({
+        store,
+        runId,
+        eventId: `evt_fuzz_${trial}`,
+        idempotencyKey: key,
+        scope: "fuzz_offer",
+        stage: "commit",
+        sleepFn: noSleep,
+        operation: async (attempt) => {
+          if (faultMode === 1 && attempt === 1) {
+            throw new Error("HTTP 503 Pre-Write Transient Failure");
+          }
+          if (faultMode === 3) {
+            throw new Error("HTTP 503 Persistent Downstream Outage");
+          }
+          commitsForThisKey += 1;
+          return {
+            resourceId: `offer_${trial}`,
+            value: { trial, offerId: `offer_${trial}` },
+            lostAckAfterCommit: faultMode === 2 && attempt === 1,
+          };
+        },
+      });
+
+      if (faultMode === 3) {
+        expect(primaryRes.ok).toBe(false);
+        expect(primaryRes.circuitOpened).toBe(true);
+        expect(commitsForThisKey).toBe(0);
+        continue;
+      }
+
+      expect(primaryRes.ok).toBe(true);
+      expect(commitsForThisKey).toBe(1);
+      totalCommittedOffers += 1;
+
+      // Fire 1..3 duplicate/delayed retries against the exact same idempotency key
+      for (let dup = 0; dup < extraDuplicateBursts; dup += 1) {
+        const replayRes = await executeIdempotentWithCircuitBreaker({
+          store,
+          runId: `${runId}_dup_${dup}`,
+          eventId: `evt_fuzz_${trial}`,
+          idempotencyKey: key,
+          scope: "fuzz_offer",
+          stage: "commit",
+          sleepFn: noSleep,
+          operation: async () => {
+            commitsForThisKey += 1;
+            return { resourceId: `dup_${trial}`, value: { trial, offerId: `dup_${trial}` } };
+          },
+        });
+        expect(replayRes.ok).toBe(true);
+        expect(replayRes.deduplicated).toBe(true);
+        expect(replayRes.value).toEqual({ trial, offerId: `offer_${trial}` });
+        totalDeduplicatedReplays += 1;
+      }
+
+      expect(commitsForThisKey, `Trial ${trial} must never commit >1 offer`).toBe(1);
+    }
+
+    expect(totalCommittedOffers).toBeGreaterThan(700);
+    expect(totalDeduplicatedReplays).toBeGreaterThan(1000);
+  });
+
+  it("Canonical serialization invariant produces identical SHA-256 hashes across 1,000 shuffled key-order trials", async () => {
+    const rng = createMulberry32(0x5a7e1104);
+
+    for (let trial = 0; trial < 1000; trial += 1) {
+      const basePayload = {
+        z_verdict: trial % 2 === 0 ? "ALLOW" : "CLAMP",
+        a_event_id: `evt_canon_${trial}`,
+        m_metrics: {
+          zeta: Number((rng() * 1000).toFixed(4)),
+          alpha: trial % 7 === 0 ? -0 : Math.floor(rng() * 100),
+          nested: {
+            k3: true,
+            k1: null,
+            k2: `msg-${trial}`,
+            tags: ["LLM01", "ASI03", `t_${trial % 5}`],
+          },
+        },
+        b_discount_pct: Math.floor(rng() * 26),
+        c_credit_usd: Math.floor(rng() * 201),
+      };
+
+      const variantA = shuffleKeysDeep(basePayload, rng);
+      const variantB = shuffleKeysDeep(basePayload, rng);
+
+      const canonA = canonicalJson(variantA);
+      const canonB = canonicalJson(variantB);
+      expect(canonA).toBe(canonB);
+
+      const [hashA, hashB] = await Promise.all([
+        sha256CanonicalHex(variantA),
+        sha256CanonicalHex(variantB),
+      ]);
+      expect(hashA).toBe(hashB);
+      expect(hashA).toMatch(/^[0-9a-f]{64}$/);
     }
   });
 });

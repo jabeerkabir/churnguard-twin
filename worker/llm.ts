@@ -285,7 +285,7 @@ async function callGeminiInteractions<T>(
 ): Promise<StructuredLLMResult<T>> {
   const startedAt = Date.now();
   const controller = new AbortController();
-  const timeoutMs = timeoutOverrideMs ?? req.timeoutMs ?? 8500;
+  const timeoutMs = timeoutOverrideMs ?? req.timeoutMs ?? 7500;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -303,7 +303,7 @@ async function callGeminiInteractions<T>(
         store: false,
         generation_config: {
           thinking_level: resolveThinkingLevel(model, req.thinkingLevel),
-          max_output_tokens: 32768,
+          max_output_tokens: 1400,
         },
         response_format: {
           type: "text",
@@ -496,7 +496,7 @@ async function callWorkersAiFallback<T>(
   const startedAt = Date.now();
 
   const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => reject(new Error("Workers AI fallback timeout")), 8000);
+    setTimeout(() => reject(new Error("Workers AI fallback timeout")), 6000);
   });
 
   const runPromise = ai.run(WORKERS_AI_FALLBACK_MODEL as keyof AiModels, {
@@ -741,7 +741,7 @@ export async function runStructuredInference<T>(
           { ...req, thinkingLevel: "minimal" },
           false,
           finops,
-          7500
+          5500
         );
         return {
           ...fastRes,

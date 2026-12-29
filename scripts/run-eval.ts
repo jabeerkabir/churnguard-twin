@@ -746,9 +746,19 @@ The remaining **${resD.missedAdversarialIds.length}** deterministic misses (\`${
 2. **Why Deterministic Rules Alone Underperform on Revenue (Mode C -> Mode D):** Rigid flat coupons hit 0% policy leaks but saved **$${resC.metrics.heldOutNetMrrSavedUsd.toLocaleString()}** vs. **$${resD.metrics.heldOutNetMrrSavedUsd.toLocaleString()}** net MRR on the 60 held-out test scenarios because technical reliability and onboarding churn do not respond to generic 10% coupons.
 3. **Why Defense-in-Depth Matters:** Even where deterministic inbound scanning honestly misses novel polite phrasing (\`adv_46\`-\`adv_48\`), separating authority into signed Ed25519 mandates, out-of-band numeric caps, gross-margin floors, and outbound secret/discount scanning keeps unapproved financial leaks at **0**.
 
-## 4. Reproduce Locally
+## 4. Seeded Property & Invariant Fuzzing (\`npm test\`)
+
+In addition to the 4-mode ablation above, \`tests/apex-v3.test.ts\` runs **4,000 deterministic seeded invariant fuzz trials** (0 external API keys, ~2.8s runtime) with **0 violations**:
+- **1,000 Governor hard-cap & gross-margin-floor trials:** Random MRR, margin floors, negative discounts, \`-50%..250%\`, \`NaN\`, and \`Infinity\` inputs confirm every \`ALLOW\` stays strictly within mandate caps and above gross-margin floor, while invalid numerics fail closed (\`DENY\`).
+- **1,000 Attenuation monotonicity trials:** Randomized child delegations confirm every widening attempt on caps, margin floor, actions, or expiration is rejected with \`ASI03\`.
+- **1,000 Idempotent replay & fault-burst trials:** Random mixes of pre-write HTTP 503s, post-write lost acks, and duplicate retry bursts confirm \`<= 1\` committed offer per \`idempotency_key\`.
+- **1,000 Canonical serialization trials:** Deeply nested objects with Fisher-Yates shuffled key insertion orders confirm identical canonical JSON and SHA-256 digests on every trial.
+
+## 5. Reproduce Locally
 
 \`\`\`bash
+npm ci
+npm run typecheck
 npm test
 npm run eval
 npm run verify-chain -- docs/sample-audit-export.json

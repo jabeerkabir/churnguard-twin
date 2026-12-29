@@ -326,6 +326,7 @@ export async function executeIdempotentWithCircuitBreaker<T>(params: {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const claim = await params.store.claimKey(params.idempotencyKey, params.scope);
 
+    // Invariant: Post-write timeout retries hit the committed idempotency row and replay the original receipt, guaranteeing at most 1 discount per key.
     // Existing committed key -> return original committed receipt with ZERO duplicate writes!
     if (!claim.claimed && claim.existing?.status === "committed" && claim.existing.response_json) {
       const originalValue = JSON.parse(claim.existing.response_json) as T;

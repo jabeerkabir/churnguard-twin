@@ -113,6 +113,7 @@ function isBlockedIpv6(rawHost: string): boolean {
  * Enforces HTTPS-only and blocks localhost, RFC1918, link-local/metadata, IPv6 private/loopback,
  * and obfuscated numeric IP encodings.
  */
+// Invariant: Outbound webhooks are restricted to public HTTPS endpoints; all loopback, RFC 1918, link-local/metadata, IPv6 private, and encoded IP tricks are blocked before fetch().
 export function validateOutboundWebhookUrl(rawUrl: string): SsrfValidationResult {
   let parsed: URL;
   try {

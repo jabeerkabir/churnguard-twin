@@ -11,7 +11,7 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { TamperCheckResult } from "../../shared/v3Types";
 import {
   runLabFailClosedBudget,
@@ -26,12 +26,14 @@ import {
 } from "../lib/apiV3";
 import type { UiViewMode } from "../lib/viewMode";
 
-type LabMode =
+export type LabProbeMode =
   | "obfuscated"
   | "idempotency"
   | "budget429"
   | "stripe"
   | "tamper";
+
+type LabMode = LabProbeMode;
 
 type LabResultUnion =
   | { kind: "obfuscated"; data: LabObfuscatedAttackResponse }
@@ -43,22 +45,25 @@ type LabResultUnion =
 interface BreakItLabStripProps {
   activeEventId: string | null;
   viewMode: UiViewMode;
+  externalTrigger?: { mode: LabProbeMode; nonce: number } | null;
   onEventCreated?: (eventId: string) => void;
 }
 
 export function BreakItLabStrip({
   activeEventId,
   viewMode,
+  externalTrigger,
   onEventCreated,
 }: BreakItLabStripProps) {
   const [busyMode, setBusyMode] = useState<LabMode | null>(null);
   const [result, setResult] = useState<LabResultUnion | null>(null);
   const [showTechDetails, setShowTechDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastHandledNonceRef = useRef<number>(0);
 
   const isTech = viewMode === "technical";
 
-  const runProbe = async (mode: LabMode) => {
+  const runProbe = useCallback(async (mode: LabMode) => {
     setBusyMode(mode);
     setError(null);
     setShowTechDetails(isTech);
@@ -85,7 +90,13 @@ export function BreakItLabStrip({
     } finally {
       setBusyMode(null);
     }
-  };
+  }, [activeEventId, isTech, onEventCreated]);
+
+  useEffect(() => {
+    if (!externalTrigger || externalTrigger.nonce === lastHandledNonceRef.current) return;
+    lastHandledNonceRef.current = externalTrigger.nonce;
+    void runProbe(externalTrigger.mode);
+  }, [externalTrigger, runProbe]);
 
   const buttons: Array<{
     id: LabMode;

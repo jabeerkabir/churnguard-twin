@@ -323,6 +323,7 @@ export interface DelegateSubAgentInput {
  * Checks whether child claims strictly attenuate (narrow or equal) parent claims.
  * Returns violation strings; empty array means strict attenuation holds.
  */
+// Invariant: Sub-agent delegation is strictly monotonic; any widening of caps, margin floor, actions, or expiry MUST fail with ASI03.
 export function checkAttenuation(
   parent: MandateClaims,
   child: Omit<MandateClaims, "id" | "parentMandateId" | "role" | "issuedAt" | "revokedAt" | "revokedReason">

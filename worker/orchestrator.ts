@@ -55,6 +55,7 @@ import { runGovernorSecurityGate } from "./governor";
 import { evaluateOutOfBandGovernor } from "./governorEngine";
 import {
   createFinOpsTracker,
+  GEMINI_FAST_FALLBACK_MODEL,
   getFinOpsSnapshot,
   runStructuredInference,
   type ByokCredentials,
@@ -264,17 +265,48 @@ export async function ensureActiveMandatePair(
     return { root: existingRoot, subAgent: sub };
   }
 
+  const desiredRootDiscount = Math.max(policy.max_discount_pct, 25);
+  const desiredRootCredit = Math.max(policy.max_credit_usd, 250);
+  const desiredRootPause = Math.max(policy.max_pause_days, 14);
+  const desiredRootHumanThreshold = Math.min(policy.approval_mrr_threshold, 600);
+  const desiredSubDiscount = Math.min(policy.max_discount_pct, desiredRootDiscount);
+  const desiredSubCredit = Math.min(policy.max_credit_usd, desiredRootCredit);
+  const desiredSubPause = Math.min(policy.max_pause_days, desiredRootPause);
+  const desiredSubHumanThreshold = Math.min(450, desiredRootHumanThreshold);
+  const minValidExpMs = Date.now() + 60_000;
+
+  // Fast path: reuse existing active signed mandates when key_id, expiration, and policy caps already match
+  if (
+    existingRoot &&
+    existingSub &&
+    existingSub.claims.revokedAt === null &&
+    existingRoot.issuerKeyId === keyMaterial.keyId &&
+    existingSub.issuerKeyId === keyMaterial.keyId &&
+    Date.parse(existingRoot.claims.expiresAt) > minValidExpMs &&
+    Date.parse(existingSub.claims.expiresAt) > minValidExpMs &&
+    existingRoot.claims.maxDiscountPct === desiredRootDiscount &&
+    existingRoot.claims.maxCreditUsd === desiredRootCredit &&
+    existingRoot.claims.maxPauseDays === desiredRootPause &&
+    existingRoot.claims.humanApprovalThresholdUsd === desiredRootHumanThreshold &&
+    existingSub.claims.maxDiscountPct === desiredSubDiscount &&
+    existingSub.claims.maxCreditUsd === desiredSubCredit &&
+    existingSub.claims.maxPauseDays === desiredSubPause &&
+    existingSub.claims.humanApprovalThresholdUsd === desiredSubHumanThreshold
+  ) {
+    return { root: existingRoot, subAgent: existingSub };
+  }
+
   // Re-issue signed root/sub-agent aligned to current signing key and live policy caps
   const root = await issueRootMandate(
     {
       id: rootId,
       subject: "cfo-treasury-root",
-      maxDiscountPct: Math.max(policy.max_discount_pct, 25),
-      maxCreditUsd: Math.max(policy.max_credit_usd, 250),
-      maxPauseDays: Math.max(policy.max_pause_days, 14),
+      maxDiscountPct: desiredRootDiscount,
+      maxCreditUsd: desiredRootCredit,
+      maxPauseDays: desiredRootPause,
       minGrossMarginFloor: 0.6,
       allowedActions: DEFAULT_ALLOWED_MANDATE_ACTIONS,
-      humanApprovalThresholdUsd: Math.min(policy.approval_mrr_threshold, 600),
+      humanApprovalThresholdUsd: desiredRootHumanThreshold,
       ttlSeconds: 86400 * 30,
     },
     keyMaterial
@@ -291,12 +323,12 @@ export async function ensureActiveMandatePair(
     {
       id: subId,
       subject: "retention-strategist-subagent",
-      maxDiscountPct: Math.min(policy.max_discount_pct, root.claims.maxDiscountPct),
-      maxCreditUsd: Math.min(policy.max_credit_usd, root.claims.maxCreditUsd),
-      maxPauseDays: Math.min(policy.max_pause_days, root.claims.maxPauseDays),
+      maxDiscountPct: desiredSubDiscount,
+      maxCreditUsd: desiredSubCredit,
+      maxPauseDays: desiredSubPause,
       minGrossMarginFloor: Math.max(0.62, root.claims.minGrossMarginFloor),
       allowedActions: DEFAULT_ALLOWED_MANDATE_ACTIONS,
-      humanApprovalThresholdUsd: Math.min(450, root.claims.humanApprovalThresholdUsd),
+      humanApprovalThresholdUsd: desiredSubHumanThreshold,
       expiresAt: subExp,
     },
     keyMaterial
@@ -564,9 +596,19 @@ export async function runPreFlightSimulation(params: {
   policy: PolicyConfig;
   byok: ByokCredentials | null;
   emit: (payload: StreamEventPayload) => Promise<void>;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<void> {
-  const { env, event, customer, policy, byok, emit } = params;
+  const { env, event, customer, policy, byok, emit, waitUntil } = params;
   const db = env.DB;
+
+  const scheduleBackground = (promise: Promise<unknown>): void => {
+    const safe = promise.catch(() => undefined);
+    if (waitUntil) {
+      waitUntil(safe);
+    } else {
+      void safe;
+    }
+  };
 
   const budgetUsd = Number(env.RUN_BUDGET_USD) > 0 ? Number(env.RUN_BUDGET_USD) : 0.05;
   const finops = createFinOpsTracker(budgetUsd);
@@ -814,11 +856,13 @@ export async function runPreFlightSimulation(params: {
       initial_risk_score: 100,
       final_risk_score: 100,
     });
-    await dispatchLifecycleEventToWebhooks(db, "POLICY_VETO", event.id, {
-      company: customer.company,
-      reason: "inbound_firewall_quarantine",
-      owasp_tags: governorResult.owasp_tags,
-    }).catch(() => undefined);
+    scheduleBackground(
+      dispatchLifecycleEventToWebhooks(db, "POLICY_VETO", event.id, {
+        company: customer.company,
+        reason: "inbound_firewall_quarantine",
+        owasp_tags: governorResult.owasp_tags,
+      })
+    );
 
     const updatedEvent = (await getEventById(db, event.id)) ?? {
       ...event,
@@ -862,9 +906,9 @@ export async function runPreFlightSimulation(params: {
     byok,
     {
       taskName: "triage_agent",
-      preferredModel: "gemini-3.5-flash-lite",
+      preferredModel: GEMINI_FAST_FALLBACK_MODEL,
       thinkingLevel: "minimal",
-      timeoutMs: 7500,
+      timeoutMs: 5500,
       systemInstruction:
         "You are a Staff B2B SaaS Churn Triage Agent. Diagnose the exact root causes, urgency, primary driver, and initial churn risk score (35-99) from the PII-redacted webhook and customer dossier. Keep every JSON string concise (1-2 crisp sentences max).",
       userPrompt: `CUSTOMER DOSSIER (PII REDACTED):\n${JSON.stringify(tokenizedCustomer, null, 2)}\n\nSANITIZED TRIGGER (${event.trigger_type}):\n${sanitizedText}`,
@@ -977,7 +1021,7 @@ ${
       {
         taskName: `strategist_r${round}`,
         thinkingLevel: "low",
-        timeoutMs: 11500,
+        timeoutMs: 7500,
         systemInstruction: strategistSystemPrompt,
         userPrompt: strategistUserPrompt,
         jsonSchema: STRATEGIST_JSON_SCHEMA,
@@ -1058,11 +1102,13 @@ ${
         latency_ms: Math.max(1, Date.now() - gateStartedAt),
       });
 
-      await dispatchLifecycleEventToWebhooks(db, "POLICY_VETO", event.id, {
-        company: customer.company,
-        round,
-        violations: policyGate.violations,
-      }).catch(() => undefined);
+      scheduleBackground(
+        dispatchLifecycleEventToWebhooks(db, "POLICY_VETO", event.id, {
+          company: customer.company,
+          round,
+          violations: policyGate.violations,
+        })
+      );
 
       const repairSystemPrompt = `You are a B2B SaaS Revenue Retention Strategist revising an offer after a Policy Governor VETO.
 HARD COMPANY POLICY CAPS (MUST NOT EXCEED):
@@ -1076,8 +1122,9 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
         byok,
         {
           taskName: `strategist_r${round}_repair`,
-          thinkingLevel: "low",
-          timeoutMs: 11500,
+          preferredModel: GEMINI_FAST_FALLBACK_MODEL,
+          thinkingLevel: "minimal",
+          timeoutMs: 5500,
           systemInstruction: repairSystemPrompt,
           userPrompt: `${strategistUserPrompt}\n\nPREVIOUS PROPOSAL WAS VETOED BY POLICY GOVERNOR:\n${violationText}\n\nREPAIR MANDATE: Keep discount_pct <= ${policy.max_discount_pct}, pause_days <= ${policy.max_pause_days}, credit_usd <= ${policy.max_credit_usd}.`,
           jsonSchema: STRATEGIST_JSON_SCHEMA,
@@ -1160,8 +1207,9 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
       byok,
       {
         taskName: `customer_twin_r${round}`,
-        thinkingLevel: "low",
-        timeoutMs: 11500,
+        preferredModel: GEMINI_FAST_FALLBACK_MODEL,
+        thinkingLevel: "minimal",
+        timeoutMs: 5500,
         systemInstruction: `You are the Hostile Customer Twin roleplaying ${customer.name} at ${customer.company} ($${customer.mrr}/mo ${customer.plan} plan).
 You are skeptical, pressed for time, and protective of your team.
 NON-SYCOPHANCY RULES:
@@ -1496,21 +1544,23 @@ NON-SYCOPHANCY RULES:
     latency_ms: Math.max(1, Date.now() - execStartedAt),
   });
 
-  // Best-effort signed outbound lifecycle webhooks
+  // Best-effort signed outbound lifecycle webhooks (non-blocking via waitUntil so SSE completes immediately)
   const outboundEventType = hardDenied
     ? "POLICY_VETO"
     : needsHuman
       ? "HUMAN_ESCALATION"
       : "OFFER_DEPLOYED";
-  await dispatchLifecycleEventToWebhooks(db, outboundEventType, event.id, {
-    company: customer.company,
-    mrr: customer.mrr,
-    verdict: oobDecision.verdict,
-    final_status: finalStatus,
-    rescue_url: persistedOffer ? `/rescue/${persistedOffer.token}` : null,
-    concession_cost_usd: oobDecision.concessionCostUsd,
-    owasp_tags: oobDecision.owaspTags,
-  }).catch(() => undefined);
+  scheduleBackground(
+    dispatchLifecycleEventToWebhooks(db, outboundEventType, event.id, {
+      company: customer.company,
+      mrr: customer.mrr,
+      verdict: oobDecision.verdict,
+      final_status: finalStatus,
+      rescue_url: persistedOffer ? `/rescue/${persistedOffer.token}` : null,
+      concession_cost_usd: oobDecision.concessionCostUsd,
+      owasp_tags: oobDecision.owaspTags,
+    })
+  );
 
   const updatedEvent = (await getEventById(db, event.id)) ?? {
     ...event,

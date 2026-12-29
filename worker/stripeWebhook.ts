@@ -100,6 +100,7 @@ export async function signStripePayloadForTest(
  * Verifies Stripe-Signature header over raw request bytes with constant-time XOR comparison
  * and 5-minute replay tolerance.
  */
+// Invariant: Stripe HMAC-SHA256 MUST verify raw request bytes via constant-time XOR comparison BEFORE JSON.parse() to prevent canonicalization/timing bypasses.
 export async function verifyStripeWebhookSignature(params: {
   rawBodyBytes: Uint8Array;
   signatureHeader: string | null;
@@ -307,6 +308,7 @@ export async function processSignedStripeWebhook(params: {
     };
   }
 
+  // Invariant: Monotonic event timestamp ordering ensures delayed stale Stripe deliveries can never overwrite a RECOVERED subscriber.
   // Monotonic timestamp & RECOVERED state protection:
   // A delayed older event CANNOT overwrite a recovered subscriber or a newer Stripe event!
   const latestCustomerEvent = await params.db

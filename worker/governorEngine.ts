@@ -276,6 +276,40 @@ export async function evaluateOutOfBandGovernor(
   // ---------------------------------------------------------------------------
   const claims = input.mandate.claims;
   const candidate = input.candidateOffer;
+
+  // Invariant: Non-finite (NaN/Infinity) or negative numeric concession fields MUST fail closed (DENY) before cap math.
+  if (
+    !Number.isFinite(input.customerMrr) ||
+    input.customerMrr <= 0 ||
+    !Number.isFinite(candidate.discount_pct) ||
+    !Number.isFinite(candidate.pause_days) ||
+    !Number.isFinite(candidate.credit_usd) ||
+    candidate.discount_pct < 0 ||
+    candidate.pause_days < 0 ||
+    candidate.credit_usd < 0
+  ) {
+    tags.add("LLM05");
+    tags.add("ASI09");
+    reasons.push(
+      "INVALID_NUMERIC_OFFER: Candidate offer contained non-finite (NaN/Infinity) or negative concession values; rejected fail-closed."
+    );
+    return {
+      verdict: "DENY",
+      effectiveOffer: null,
+      clamped: false,
+      requiresHumanApproval: true,
+      requiresDualApproval: false,
+      concessionCostUsd: 0,
+      effectiveGrossMargin: baselineMargin,
+      marginFloorHeld: true,
+      reasons,
+      violations,
+      owaspTags: Array.from(tags),
+      riskAssessment,
+      escalatedByRiskModel: false,
+    };
+  }
+
   const actionAllowed = claims.allowedActions.includes(
     candidate.action_type as MandateAction
   );
@@ -428,6 +462,7 @@ export async function evaluateOutOfBandGovernor(
   // ---------------------------------------------------------------------------
   // 7. ESCALATE-ONLY LOGISTIC REGRESSION RISK SCORER (strictly post-hard-gate)
   // ---------------------------------------------------------------------------
+  // Invariant: Risk scorer executes strictly AFTER hard mandate/policy/margin gates and can only upgrade ALLOW -> ESCALATE_HUMAN (never downgrade DENY/CLAMP).
   const { verdict: finalVerdict, escalatedByRiskModel } = applyEscalateOnlyRiskVerdict(
     hardVerdict,
     riskAssessment

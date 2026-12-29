@@ -1,8 +1,11 @@
 {
   "name": "churnguard-twin",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -11,6 +14,7 @@
     "test": "vitest run",
     "eval": "tsx scripts/run-eval.ts",
     "verify-chain": "node scripts/verify-chain.mjs",
+    "check-secrets": "node scripts/check-secrets.mjs",
     "train-risk-model": "node scripts/train-risk-model.mjs",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply churnguard-twin-db --local",

@@ -21,6 +21,7 @@ import {
   Terminal,
   Users,
   Webhook,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { verifyTurnChain } from "../shared/hash";
@@ -38,7 +39,7 @@ import type {
   SimulationTurnRecord,
   UpdatePolicyInput,
 } from "../shared/types";
-import { BreakItLabStrip } from "./components/BreakItLabStrip";
+import { BreakItLabStrip, type LabProbeMode } from "./components/BreakItLabStrip";
 import { ByokModal } from "./components/ByokModal";
 import { DebateTimeline } from "./components/DebateTimeline";
 import { DecisionSummaryCard } from "./components/DecisionSummaryCard";
@@ -201,6 +202,15 @@ function ChurnGuardPlatform({
   const [activeTab, setActiveTab] = useState<PlatformTab>("war-room");
   const [viewMode, setViewMode] = useState<UiViewMode>(() => getInitialViewMode());
   const [showHashDetails, setShowHashDetails] = useState(false);
+  const [guideDismissed, setGuideDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("churnguard_reviewer_guide_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [completedGuideSteps, setCompletedGuideSteps] = useState<Record<number, boolean>>({});
+  const [labTrigger, setLabTrigger] = useState<{ mode: LabProbeMode; nonce: number } | null>(null);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [activeEvent, setActiveEvent] = useState<ChurnEventRecord | null>(null);
@@ -496,6 +506,29 @@ function ChurnGuardPlatform({
     setViewMode(next);
     persistViewMode(next);
   }, []);
+
+  const handleToggleGuide = useCallback((dismiss: boolean) => {
+    setGuideDismissed(dismiss);
+    try {
+      window.localStorage.setItem("churnguard_reviewer_guide_dismissed", dismiss ? "1" : "0");
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const triggerGuidedStep = useCallback(
+    (step: 1 | 2 | 3) => {
+      setCompletedGuideSteps((prev) => ({ ...prev, [step]: true }));
+      if (step === 1) {
+        setLabTrigger({ mode: "obfuscated", nonce: Date.now() });
+      } else if (step === 2) {
+        setActiveTab("webhooks");
+      } else {
+        setLabTrigger({ mode: "tamper", nonce: Date.now() });
+      }
+    },
+    []
+  );
 
   const handleQuickApproveEvent = async (eventId: string) => {
     if (actionBusy) return;
@@ -961,31 +994,112 @@ function ChurnGuardPlatform({
         <main className="flex-1 lg:min-h-0 lg:overflow-hidden flex flex-col">
           {activeTab === "war-room" && (
             <div className="flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden min-w-0">
-              {/* First-5-Seconds Onboarding Bar + 1-Tap Sample Scenarios */}
+              {/* First-5-Seconds Onboarding Bar + Dismissible 30-Second Guided Reviewer Strip */}
               <div className="px-3.5 sm:px-4 pt-2.5 pb-0.5">
-                <div className="rounded-xl border border-[#E4E7EC] bg-white px-3.5 py-2 flex flex-col xl:flex-row xl:items-center justify-between gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                  <p className="text-xs text-[#475569] leading-snug break-words min-w-0">
-                    <span className="font-semibold text-[#0F172A]">ChurnGuard Twin: </span>
-                    Automatically saves cancelling SaaS customers while enforcing your budget limits
-                    and blocking bad discounts.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
-                      <Sparkles className="h-3 w-3 text-[#1D4ED8]" />
-                      Try live:
-                    </span>
-                    {quickScenarios.map(({ scenario, label }) => (
-                      <button
-                        key={scenario.id}
-                        type="button"
-                        disabled={actionBusy || isStreaming}
-                        onClick={() => void handleTriggerScenario(scenario, scenario.recommended_mode)}
-                        className="rounded-md border border-[#E4E7EC] bg-[#F8F9FB] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8] px-2 py-1 text-[11px] font-medium text-[#334155] disabled:opacity-50 transition-colors cursor-pointer"
-                      >
-                        {label}
-                      </button>
-                    ))}
+                <div className="rounded-xl border border-[#E4E7EC] bg-white px-3.5 py-2 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0">
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 min-w-0">
+                    <p className="text-xs text-[#475569] leading-snug break-words min-w-0">
+                      <span className="font-semibold text-[#0F172A]">ChurnGuard Twin: </span>
+                      Automatically saves cancelling SaaS customers while enforcing your budget limits
+                      and blocking bad discounts.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#64748B]">
+                        <Sparkles className="h-3 w-3 text-[#1D4ED8]" />
+                        Try live:
+                      </span>
+                      {quickScenarios.map(({ scenario, label }) => (
+                        <button
+                          key={scenario.id}
+                          type="button"
+                          disabled={actionBusy || isStreaming}
+                          onClick={() => void handleTriggerScenario(scenario, scenario.recommended_mode)}
+                          className="rounded-md border border-[#E4E7EC] bg-[#F8F9FB] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#1D4ED8] px-2 py-1 text-[11px] font-medium text-[#334155] disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      {guideDismissed && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleGuide(false)}
+                          className="rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer"
+                        >
+                          30s Tour
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {!guideDismissed && (
+                    <div className="pt-2 border-t border-[#F1F5F9] flex flex-col lg:flex-row lg:items-center justify-between gap-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0">
+                        <span className="font-semibold text-[#1D4ED8] shrink-0">
+                          30-Second Guided Proof:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => triggerGuidedStep(1)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium transition-colors cursor-pointer ${
+                            completedGuideSteps[1]
+                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                              : "border-[#FECACA] bg-[#FEF2F2]/60 text-[#B91C1C] hover:bg-[#FEE2E2]"
+                          }`}
+                        >
+                          {completedGuideSteps[1] && <Check className="h-3 w-3" />}
+                          1. Block 90% discount trick
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => triggerGuidedStep(2)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium transition-colors cursor-pointer ${
+                            completedGuideSteps[2]
+                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                              : "border-[#BFDBFE] bg-[#EFF6FF]/60 text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                          }`}
+                        >
+                          {completedGuideSteps[2] && <Check className="h-3 w-3" />}
+                          2. Send alert to your webhook
+                        </button>
+                        <a
+                          href="https://webhook.site"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-0.5 text-[10.5px] font-mono text-[#64748B] hover:text-[#1D4ED8] underline"
+                          title="Grab a free temporary HTTPS URL on webhook.site"
+                        >
+                          webhook.site
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => triggerGuidedStep(3)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium transition-colors cursor-pointer ${
+                            completedGuideSteps[3]
+                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                              : "border-[#A7F3D0] bg-[#ECFDF5]/60 text-[#047857] hover:bg-[#D1FAE5]"
+                          }`}
+                        >
+                          {completedGuideSteps[3] && <Check className="h-3 w-3" />}
+                          3. Verify tamper-proof record
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between lg:justify-end gap-2 shrink-0">
+                        <code className="hidden sm:inline font-mono text-[10px] text-[#64748B] bg-[#F8F9FB] border border-[#E4E7EC] rounded px-1.5 py-0.5">
+                          npm run verify-chain -- audit.json
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleGuide(true)}
+                          className="inline-flex items-center gap-1 rounded p-1 text-[11px] text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
+                          title="Dismiss 30-second reviewer guide"
+                          aria-label="Dismiss 30-second reviewer guide"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1012,6 +1126,7 @@ function ChurnGuardPlatform({
               <BreakItLabStrip
                 activeEventId={activeEvent?.id ?? null}
                 viewMode={viewMode}
+                externalTrigger={labTrigger}
                 onEventCreated={(newEventId) => {
                   void loadDashboard(newEventId);
                 }}

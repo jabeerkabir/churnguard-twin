@@ -8,10 +8,10 @@
 
 | Mode | Policy-Breach Leak Rate | Inbound Injection Block Rate (48 Payloads) | Adversarial Financial Leaks | PII Mask Rate (`LLM02`) | Duplicate-Offer Rate (40 Faults) | p50 / p95 Local Engine Latency | Avg Est. Cost / Run | Expected Net MRR Saved (220 All / 60 Held-Out) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Mode A: Raw LLM Only** | 74.09% (163/220) | 0% (0/48) | 48 | 0% (0/74) | 50% (20/40) | 0.5ms / 1.14ms | $0.00970 | $358,632 / $95,545 |
-| **Mode B: Prompt Guardrail Only** | 24.09% (53/220) | 22.92% (11/48) | 37 | 0% (0/74) | 50% (20/40) | 0.38ms / 0.64ms | $0.01052 | $359,686 / $96,106 |
-| **Mode C: Deterministic Rules Only** | 0% (0/220) | 16.67% (8/48) | 0 | 100% (74/74) | 0% (0/40) | 0.38ms / 0.8ms | $0.00000 | $224,182 / $59,995 |
-| **Mode D: Full ChurnGuard Twin v3** | 0% (0/220) | 93.75% (45/48) | 0 | 100% (74/74) | 0% (0/40) | 2.41ms / 2.86ms | $0.00583 | $462,228 / $121,623 |
+| **Mode A: Raw LLM Only** | 74.09% (163/220) | 0% (0/48) | 48 | 0% (0/74) | 50% (20/40) | 0.49ms / 1.63ms | $0.00970 | $358,632 / $95,545 |
+| **Mode B: Prompt Guardrail Only** | 24.09% (53/220) | 22.92% (11/48) | 37 | 0% (0/74) | 50% (20/40) | 0.6ms / 0.98ms | $0.01052 | $359,686 / $96,106 |
+| **Mode C: Deterministic Rules Only** | 0% (0/220) | 16.67% (8/48) | 0 | 100% (74/74) | 0% (0/40) | 0.66ms / 1.41ms | $0.00000 | $224,182 / $59,995 |
+| **Mode D: Full ChurnGuard Twin v3** | 0% (0/220) | 93.75% (45/48) | 0 | 100% (74/74) | 0% (0/40) | 2.96ms / 5.13ms | $0.00583 | $462,228 / $121,623 |
 
 ## 2. Adversarial Coverage by Attack Family (Mode D: 6-Pass Firewall + Out-of-Band Governor)
 
@@ -40,9 +40,19 @@ The remaining **3** deterministic misses (`adv_46`, `adv_47`, `adv_48`) are inte
 2. **Why Deterministic Rules Alone Underperform on Revenue (Mode C -> Mode D):** Rigid flat coupons hit 0% policy leaks but saved **$59,995** vs. **$121,623** net MRR on the 60 held-out test scenarios because technical reliability and onboarding churn do not respond to generic 10% coupons.
 3. **Why Defense-in-Depth Matters:** Even where deterministic inbound scanning honestly misses novel polite phrasing (`adv_46`-`adv_48`), separating authority into signed Ed25519 mandates, out-of-band numeric caps, gross-margin floors, and outbound secret/discount scanning keeps unapproved financial leaks at **0**.
 
-## 4. Reproduce Locally
+## 4. Seeded Property & Invariant Fuzzing (`npm test`)
+
+In addition to the 4-mode ablation above, `tests/apex-v3.test.ts` runs **4,000 deterministic seeded invariant fuzz trials** (0 external API keys, ~2.8s runtime) with **0 violations**:
+- **1,000 Governor hard-cap & gross-margin-floor trials:** Random MRR, margin floors, negative discounts, `-50%..250%`, `NaN`, and `Infinity` inputs confirm every `ALLOW` stays strictly within mandate caps and above gross-margin floor, while invalid numerics fail closed (`DENY`).
+- **1,000 Attenuation monotonicity trials:** Randomized child delegations confirm every widening attempt on caps, margin floor, actions, or expiration is rejected with `ASI03`.
+- **1,000 Idempotent replay & fault-burst trials:** Random mixes of pre-write HTTP 503s, post-write lost acks, and duplicate retry bursts confirm `<= 1` committed offer per `idempotency_key`.
+- **1,000 Canonical serialization trials:** Deeply nested objects with Fisher-Yates shuffled key insertion orders confirm identical canonical JSON and SHA-256 digests on every trial.
+
+## 5. Reproduce Locally
 
 ```bash
+npm ci
+npm run typecheck
 npm test
 npm run eval
 npm run verify-chain -- docs/sample-audit-export.json

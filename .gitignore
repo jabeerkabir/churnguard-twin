@@ -15,6 +15,7 @@ dist/
 !.dev.vars.example
 .env
 .env.*
+!.env.example
 key.txt
 keys.txt
 keys

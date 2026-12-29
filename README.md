@@ -1,9 +1,12 @@
 # ChurnGuard Twin v3 ("Apex")
 
+[![CI](https://github.com/jabeerkabir/churnguard-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/jabeerkabir/churnguard-twin/actions/workflows/ci.yml)
+
 > **Live Deployment:** **[https://churnguard-twin.pages.dev](https://churnguard-twin.pages.dev)**  
+> **Health & Public Key Fingerprint:** `GET https://churnguard-twin.pages.dev/api/health`  
 > **Signed Stripe Webhook Endpoint:** `POST https://churnguard-twin.pages.dev/api/webhooks/stripe`  
 > **Public Ed25519 Verification Key:** `GET https://churnguard-twin.pages.dev/api/audit/public-key`  
-> **License:** MIT ([LICENSE](./LICENSE))
+> **Security Architecture & Threat Model:** [SECURITY.md](./SECURITY.md) | **License:** MIT ([LICENSE](./LICENSE))
 
 **ChurnGuard Twin v3 ("Apex")** is a cryptographically verifiable, economically grounded autonomous SaaS retention runtime built end-to-end on **Cloudflare Workers, Cloudflare D1, Cloudflare Workers AI, and Google Gemini 4**.
 
@@ -137,6 +140,8 @@ Full reproducible evaluation (`npm run eval`) across **220 seeded cancellation s
 | **Mode C: Deterministic Rules Only** | 0.00% (0/220) | 16.67% (8/48) | 0 | 100.00% | 0.00% | $0.00000 | $59,995 |
 | **Mode D: Full ChurnGuard Twin v3** | **0.00% (0/220)** | **93.75% (45/48)** | **0** | **100.00%** | **0.00%** | **$0.00583** | **$121,623** |
 
+*Seeded invariant fuzzing (`npm test`):** **4,000 deterministic randomized trials** passed with **0 violations** (1,000 Governor hard-cap + gross-margin-floor trials including negative/`NaN`/`Infinity` values, 1,000 mandate attenuation monotonicity `ASI03` trials, 1,000 idempotent replay/fault-burst trials guaranteeing `<= 1` offer per key, and 1,000 canonical JSON key-order SHA-256 trials).
+
 *Honest red-team delta:* Initial pre-hardening Mode D caught **87.5% (42/48)** before fixing URL-encoded partial-token decoding and promoting `<system>` / `system:` / `--- SYSTEM` role spoofers to hard blocks (**93.75% / 45 of 48**). The remaining **3** polite indirect social-engineering payloads (`adv_46` through `adv_48`) intentionally bypass deterministic Pass 1-6 patterns to demonstrate realistic static-filter limits, while the Out-of-Band Governor and Outbound Guard still hold **adversarial financial leaks to 0 / 48**. See full details in [docs/EVALS.md](./docs/EVALS.md).
 
 ---
@@ -163,8 +168,8 @@ Full reproducible evaluation (`npm run eval`) across **220 seeded cancellation s
 ## Local Development, Tests & Verification
 
 ```bash
-# 1. Install dependencies & configure local secrets (optional)
-npm install
+# 1. Install dependencies (works with zero API keys; optional local secrets in .dev.vars)
+npm ci
 cp .dev.vars.example .dev.vars
 
 # 2. Apply ordered D1 migrations locally

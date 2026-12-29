@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import { sha256CanonicalHex } from "../shared/canonical";
 import { verifyTurnChain } from "../shared/hash";
 import { DEMO_SCENARIOS } from "../shared/scenarios";
 import {
@@ -49,7 +50,7 @@ import {
 } from "./dbV3";
 import type { ApexEnv } from "./env";
 import { detectByokProvider, type ByokCredentials } from "./llm";
-import { evaluateDualApprovalState } from "./mandate";
+import { evaluateDualApprovalState, getSigningKeyMaterial } from "./mandate";
 import { runPreFlightSimulation } from "./orchestrator";
 import { extractRiskFeatures, scoreEscalationRisk } from "./riskModel";
 import { v3Routes } from "./routes/v3Routes";
@@ -92,12 +93,51 @@ app.onError((err, c) => {
   );
 });
 
-app.get("/api/health", (c) => {
+app.get("/api/health", async (c) => {
+  let d1Connected = false;
+  try {
+    const ping = await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+    d1Connected = ping?.ok === 1;
+  } catch {
+    d1Connected = false;
+  }
+
+  let signingKeyId = "unavailable";
+  let signingKeySource: "worker_secret" | "ephemeral_demo" | "unavailable" = "unavailable";
+  let signingKeyFingerprint = "unavailable";
+  try {
+    const keyMaterial = await getSigningKeyMaterial(c.env);
+    signingKeyId = keyMaterial.keyId;
+    signingKeySource = keyMaterial.keySource;
+    // Public JWK thumbprint only (never exposes private key `d` or secret material)
+    signingKeyFingerprint = await sha256CanonicalHex({
+      kty: keyMaterial.publicJwk.kty,
+      crv: keyMaterial.publicJwk.crv,
+      x: keyMaterial.publicJwk.x,
+    });
+  } catch {
+    // Keep degraded metadata without throwing
+  }
+
+  const runBudgetUsd = Number(c.env.RUN_BUDGET_USD) > 0 ? Number(c.env.RUN_BUDGET_USD) : 0.05;
+  const serverHasGeminiKey = Boolean(c.env.GEMINI_API_KEY?.trim());
+
   return c.json({
-    ok: true,
+    ok: d1Connected,
+    status: d1Connected ? "healthy" : "degraded",
     service: "churnguard-twin",
+    version: "3.0.0-apex",
+    d1Connected,
+    signingKeyId,
+    signingKeySource,
+    signingKeyFingerprint,
+    finopsBreakerActive: true,
+    runBudgetUsd,
+    mode: serverHasGeminiKey ? "live_gemini_tiered" : "workers_ai_and_deterministic_safe_mode",
     model: c.env.GEMINI_MODEL || "gemini-4-hydrogen",
-    server_has_gemini_key: Boolean(c.env.GEMINI_API_KEY?.trim()),
+    fast_model: "gemini-3.5-flash-lite",
+    server_has_gemini_key: serverHasGeminiKey,
+    timestamp: new Date().toISOString(),
   });
 });
 
@@ -534,6 +574,13 @@ function handleEventStream(
             policy,
             byok,
             emit,
+            waitUntil: (promise) => {
+              try {
+                c.executionCtx.waitUntil(promise);
+              } catch {
+                void promise;
+              }
+            },
           });
         } catch (simErr) {
           // Cleanly reset any partial turns so retry starts a valid SHA-256 chain
