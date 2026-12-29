@@ -76,7 +76,7 @@ export function PolicyDrawer({
                 Policy Governor Guardrails
               </h2>
               <p className="text-xs text-[#64748B]">
-                Drag sliders or type exact numbers — enforced deterministically on every turn
+                Drag sliders or type exact numbers - enforced deterministically on every turn
               </p>
             </div>
           </div>
@@ -137,7 +137,7 @@ export function PolicyDrawer({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <label htmlFor="drawer-discount-num" className="text-[#0F172A] font-medium">
-                  Max Discount Cap (0–50%)
+                  Max Discount Cap (0-50%)
                 </label>
                 <div className="flex items-center gap-1">
                   <input
@@ -169,7 +169,7 @@ export function PolicyDrawer({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <label htmlFor="drawer-pause-num" className="text-[#0F172A] font-medium">
-                  Max Billing Pause (0–30 days)
+                  Max Billing Pause (0-30 days)
                 </label>
                 <div className="flex items-center gap-1">
                   <input
@@ -201,7 +201,7 @@ export function PolicyDrawer({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <label htmlFor="drawer-credit-num" className="text-[#0F172A] font-medium">
-                  Max Account Credit ($0–$1,000)
+                  Max Account Credit ($0-$1,000)
                 </label>
                 <div className="flex items-center gap-1">
                   <span className="font-mono text-xs text-[#64748B]">$</span>
@@ -287,7 +287,7 @@ export function PolicyDrawer({
                   htmlFor="policy-exit-threshold"
                   className="block text-[11px] font-medium text-[#475569] mb-1.5"
                 >
-                  Safe Exit Risk (10–60%)
+                  Safe Exit Risk (10-60%)
                 </label>
                 <div className="flex items-center gap-1">
                   <span className="font-mono text-xs text-[#64748B]">≤</span>

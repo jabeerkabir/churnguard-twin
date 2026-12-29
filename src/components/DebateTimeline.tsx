@@ -258,16 +258,46 @@ function TurnCard({ turn }: { turn: SimulationTurnRecord }) {
           </div>
         )}
 
-        {/* Footer Metadata Row + Inspect Trace Link (Stitch Style) */}
+        {/* Footer Metadata Row + Per-Step Trace Badges + Inspect Trace Link */}
         <div className="pt-2.5 border-t border-[#F1F5F9] flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-          <div className="flex flex-wrap items-center gap-2 text-[#64748B]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[#64748B]">
+            {turn.source && (
+              <span className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#334155]">
+                {turn.source}
+              </span>
+            )}
+            {turn.verdict && turn.verdict !== "INFO" && (
+              <span
+                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                  turn.verdict === "DENY"
+                    ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
+                    : turn.verdict === "CLAMP" || turn.verdict === "ESCALATE_HUMAN"
+                      ? "bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]"
+                      : "bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]"
+                }`}
+              >
+                {turn.verdict}
+              </span>
+            )}
             <span>
-              Engine:{" "}
               <code className="font-mono text-[11px] text-[#334155] bg-[#F8F9FB] border border-[#E4E7EC] rounded px-1.5 py-0.5">
                 {turn.engine_used}
               </code>
             </span>
             <span className="font-mono text-[11px] tabular-nums">{turn.latency_ms}ms</span>
+            {typeof turn.cost_usd === "number" && turn.cost_usd > 0 && (
+              <span className="font-mono text-[10.5px] tabular-nums text-[#0F172A]">
+                ${turn.cost_usd.toFixed(5)}
+              </span>
+            )}
+            {(turn.owasp_tags ?? turn.policy_check?.owasp_tags ?? []).map((tag) => (
+              <span
+                key={tag}
+                className="rounded bg-[#EFF6FF] border border-[#BFDBFE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]"
+              >
+                {tag}
+              </span>
+            ))}
             <span className="hidden sm:inline font-mono text-[11px] text-[#64748B]">
               #{turn.turn_hash.slice(0, 8)}
             </span>
@@ -340,7 +370,7 @@ export function DebateTimeline({
             <div className="flex items-center gap-2 text-[#DC2626]">
               <ShieldAlert className="h-4 w-4" />
               <span className="font-display text-sm font-semibold">
-                Prompt-Injection Quarantined — Raw vs. Sanitized Payload Diff
+                Prompt-Injection Quarantined - Raw vs. Sanitized Payload Diff
               </span>
             </div>
             <span className="rounded bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#DC2626]">

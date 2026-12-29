@@ -214,7 +214,7 @@ export function RescuePortalPage({ token, onNavigateHome }: RescuePortalPageProp
               </p>
             </div>
 
-            {/* Financial Terms Grid — 1-col on 375px mobile, 3-col on sm+ */}
+            {/* Financial Terms Grid - 1-col on 375px mobile, 3-col on sm+ */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] p-3.5">
                 <div className="text-[11px] font-semibold text-[#64748B] uppercase tracking-wide">
@@ -310,7 +310,7 @@ export function RescuePortalPage({ token, onNavigateHome }: RescuePortalPageProp
               <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-5 text-center space-y-2">
                 <CheckCircle2 className="h-8 w-8 text-[#059669] mx-auto" />
                 <div className="font-display text-base font-bold text-[#064E3B]">
-                  Retention Offer Accepted — Account Active
+                  Retention Offer Accepted - Account Active
                 </div>
                 <p className="text-xs text-[#065F46]">
                   Confirmed on{" "}

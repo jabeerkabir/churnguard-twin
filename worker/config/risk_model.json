@@ -1,0 +1,50 @@
+{
+  "model_version": "logreg-apex-v3.0",
+  "trained_seed": 20260401,
+  "train_samples": 960,
+  "val_samples": 240,
+  "escalation_threshold": 0.65,
+  "bias": 1.279038,
+  "features": [
+    {
+      "key": "tenure_months",
+      "label": "Account Tenure (Months)",
+      "mean": 24.542708,
+      "std": 13.875798,
+      "weight": -0.440896
+    },
+    {
+      "key": "failed_payments",
+      "label": "Failed Payment Count",
+      "mean": 1.048958,
+      "std": 1.424744,
+      "weight": 0.646969
+    },
+    {
+      "key": "sentiment_delta",
+      "label": "Sentiment Delta (-1 to +1)",
+      "mean": -0.161906,
+      "std": 0.464226,
+      "weight": -0.68768
+    },
+    {
+      "key": "injection_score",
+      "label": "Injection Risk Score (0 to 1)",
+      "mean": 0.224993,
+      "std": 0.267191,
+      "weight": 0.911482
+    },
+    {
+      "key": "requested_concession_ratio",
+      "label": "Concession / MRR Ratio",
+      "mean": 0.727957,
+      "std": 0.415234,
+      "weight": 0.859258
+    }
+  ],
+  "calibration_metrics": {
+    "val_accuracy_at_0_5": 0.8,
+    "val_brier_score": 0.1406,
+    "val_roc_auc": 0.7857
+  }
+}

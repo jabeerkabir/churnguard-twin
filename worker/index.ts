@@ -39,10 +39,24 @@ import {
   submitCustomerCounterFeedback,
   updatePolicyConfig,
 } from "./db";
+import {
+  computeExecutiveEconomics,
+  getAuditReceiptsByEventId,
+  getEventV3Metadata,
+  getMandateById,
+  insertEventApproval,
+  listEventApprovals,
+} from "./dbV3";
+import type { ApexEnv } from "./env";
 import { detectByokProvider, type ByokCredentials } from "./llm";
+import { evaluateDualApprovalState } from "./mandate";
 import { runPreFlightSimulation } from "./orchestrator";
+import { extractRiskFeatures, scoreEscalationRisk } from "./riskModel";
+import { v3Routes } from "./routes/v3Routes";
+import { deriveDeterministicSeed, runCounterfactualTwin } from "./twin";
+import { dispatchLifecycleEventToWebhooks } from "./webhooks";
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: ApexEnv }>();
 
 // Structured JSON request logging + Webmaster security headers (never logs API keys)
 app.use("/api/*", async (c, next) => {
@@ -89,8 +103,14 @@ app.get("/api/health", (c) => {
 
 app.get("/api/dashboard", async (c) => {
   const summary = await getDashboardSummary(c.env.DB);
+  const executiveEconomics = await computeExecutiveEconomics(
+    c.env.DB,
+    summary.kpis.total_mrr_at_risk,
+    summary.kpis.mrr_saved
+  );
   const response: DashboardResponse = {
     ...summary,
+    executive_economics: executiveEconomics,
     server_has_gemini_key: Boolean(c.env.GEMINI_API_KEY?.trim()),
     default_model: c.env.GEMINI_MODEL || "gemini-4-hydrogen",
   };
@@ -346,32 +366,93 @@ app.get("/api/events/:id", async (c) => {
     return c.json({ error: "Event not found" }, 404);
   }
 
-  const [customer, turns, rescueOffer, policy] = await Promise.all([
+  const [customer, turns, rescueOffer, policy, v3Meta, receipts, approvals] = await Promise.all([
     getCustomerById(c.env.DB, event.customer_id),
     getTurnsByEventId(c.env.DB, eventId),
     getRescueOfferByEventId(c.env.DB, eventId),
     getPolicyConfig(c.env.DB),
+    getEventV3Metadata(c.env.DB, eventId),
+    getAuditReceiptsByEventId(c.env.DB, eventId),
+    listEventApprovals(c.env.DB, eventId),
   ]);
 
   if (!customer) {
     return c.json({ error: "Customer record not found" }, 404);
   }
 
+  // Provide deterministic v3 analytics on-demand for seeded/legacy events without mutating D1
+  const derivedSeed =
+    v3Meta.twin_seed ?? deriveDeterministicSeed(`${event.id}:${customer.id}:${customer.mrr}`);
+  const derivedRisk =
+    v3Meta.risk_assessment ??
+    scoreEscalationRisk(
+      extractRiskFeatures({
+        customerMrr: customer.mrr,
+        pastTicketCount: customer.past_tickets.length,
+        usageTrend: customer.usage_trend,
+        triggerType: event.trigger_type,
+        payloadText: JSON.stringify(event.trigger_payload),
+        injectionScore: event.security_status === "quarantined" ? 0.95 : 0.04,
+        concessionCostUsd: rescueOffer?.offer_details.economics.estimated_concession_cost_12m ?? 0,
+      })
+    );
+  const derivedTwin =
+    v3Meta.twin_analysis ??
+    (event.security_status !== "quarantined"
+      ? runCounterfactualTwin({
+          seed: derivedSeed,
+          customerMrr: customer.mrr,
+          initialRiskScore: event.initial_risk_score ?? 85,
+          primaryDriver:
+            event.trigger_type.includes("payment") || event.trigger_type.includes("stripe")
+              ? "billing_friction"
+              : event.trigger_type.includes("poach")
+                ? "price_competition"
+                : "technical_reliability",
+          rolloutsPerCandidate: 500,
+          candidateOffer: rescueOffer?.offer_details ?? null,
+        })
+      : null);
+
+  const enrichedEvent: ChurnEventRecord = {
+    ...event,
+    total_cost_usd: v3Meta.total_cost_usd,
+    budget_usd: v3Meta.budget_usd,
+    twin_seed: derivedSeed,
+    risk_assessment: derivedRisk,
+    twin_analysis: derivedTwin,
+    mandate_id: v3Meta.mandate_id,
+  };
+
   const chainVerification = await verifyTurnChain(turns);
+  const spent = v3Meta.total_cost_usd;
+  const budget = v3Meta.budget_usd || 0.05;
+  const utilization = Number(((spent / budget) * 100).toFixed(2));
   const detail: EventDetailResponse = {
-    event,
+    event: enrichedEvent,
     customer,
     turns,
     rescue_offer: rescueOffer,
     policy,
     chain_verification: chainVerification,
+    receipts,
+    approvals,
+    finops: {
+      budgetUsd: budget,
+      spentUsd: spent,
+      utilizationPct: utilization,
+      downshifted: utilization >= 80,
+      tripped: utilization >= 100,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+    },
   };
 
   return c.json(detail);
 });
 
 function handleEventStream(
-  c: import("hono").Context<{ Bindings: Env }>,
+  c: import("hono").Context<{ Bindings: ApexEnv }>,
   eventId: string
 ) {
   // Strictly read optional BYOK credentials ONLY from request headers, NEVER from URL query params
@@ -525,11 +606,104 @@ app.get("/api/events/:id/stream", (c) => handleEventStream(c, c.req.param("id"))
 
 app.post("/api/events/:id/approve", async (c) => {
   const eventId = c.req.param("id");
+  const existing = await getEventById(c.env.DB, eventId);
+  if (!existing) {
+    return c.json({ error: "Event not found" }, 404);
+  }
+
+  let approverId = "ops-lead-1";
+  let approverRole = "retention_ops";
+  let note: string | null = null;
+  let forceSingleCompat = true;
+
+  try {
+    const raw = (await c.req.json()) as {
+      approver_id?: string;
+      approver_role?: string;
+      note?: string;
+    };
+    if (raw.approver_id?.trim()) {
+      approverId = raw.approver_id.trim();
+      forceSingleCompat = false;
+    }
+    if (raw.approver_role?.trim()) {
+      approverRole = raw.approver_role.trim();
+    }
+    if (raw.note?.trim()) {
+      note = raw.note.trim();
+    }
+  } catch {
+    // Empty body preserves legacy 1-click approve behavior for non-dual-approval events
+  }
+
+  const [offer, v3Meta, existingApprovals] = await Promise.all([
+    getRescueOfferByEventId(c.env.DB, eventId),
+    getEventV3Metadata(c.env.DB, eventId),
+    listEventApprovals(c.env.DB, eventId),
+  ]);
+
+  const mandate = v3Meta.mandate_id
+    ? await getMandateById(c.env.DB, v3Meta.mandate_id)
+    : null;
+  const concessionCostUsd = offer?.offer_details.economics.estimated_concession_cost_12m ?? 0;
+  const thresholdUsd = mandate?.claims.humanApprovalThresholdUsd ?? 450;
+
+  if (!forceSingleCompat || concessionCostUsd > thresholdUsd) {
+    const dualEval = evaluateDualApprovalState({
+      concessionCostUsd,
+      humanApprovalThresholdUsd: thresholdUsd,
+      existingApproverIds: existingApprovals.map((a) => a.approver_id),
+      newApproverId: approverId,
+    });
+
+    if (dualEval.rejectionReason) {
+      return c.json(
+        {
+          error: dualEval.rejectionReason,
+          owasp_tags: dualEval.owaspTags,
+          approvals: existingApprovals,
+        },
+        409
+      );
+    }
+
+    await insertEventApproval(c.env.DB, {
+      id: `appr_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`,
+      event_id: eventId,
+      approver_id: approverId,
+      approver_role: approverRole,
+      stage: existingApprovals.length + 1,
+      note,
+      created_at: new Date().toISOString(),
+    });
+
+    const refreshedApprovals = await listEventApprovals(c.env.DB, eventId);
+    if (!dualEval.approved) {
+      return c.json({
+        event: existing,
+        approvals: refreshedApprovals,
+        dual_approval_required: true,
+        approval_stage: `${refreshedApprovals.length}/${dualEval.requiredStages}`,
+        message: `Stage ${refreshedApprovals.length}/${dualEval.requiredStages} recorded by ${approverId}. A distinct second approver is required above $${thresholdUsd}.`,
+      });
+    }
+  }
+
   const updated = await approveEventDeployment(c.env.DB, eventId);
   if (!updated) {
     return c.json({ error: "Event not found" }, 404);
   }
-  return c.json({ event: updated });
+
+  await dispatchLifecycleEventToWebhooks(c.env.DB, "OFFER_DEPLOYED", eventId, {
+    event_id: eventId,
+    approved_by: approverId,
+    rescue_url: offer ? `/rescue/${offer.token}` : null,
+  }).catch(() => undefined);
+
+  return c.json({
+    event: updated,
+    approvals: await listEventApprovals(c.env.DB, eventId),
+  });
 });
 
 const ResimulateSchema = z.object({
@@ -663,8 +837,23 @@ app.post("/api/rescue/:token/accept", async (c) => {
     return c.json({ error: "Unable to accept rescue offer" }, 500);
   }
 
+  if (!result.deduplicated) {
+    await dispatchLifecycleEventToWebhooks(
+      c.env.DB,
+      "REVENUE_RECOVERED",
+      result.event.id,
+      {
+        token,
+        offer_id: result.offer.id,
+        offer_title: result.offer.offer_title,
+        accepted_at: result.offer.accepted_at,
+      }
+    ).catch(() => undefined);
+  }
+
   return c.json({
     ok: true,
+    deduplicated: result.deduplicated,
     offer: result.offer,
     event_status: result.event.status,
   });
@@ -708,6 +897,9 @@ app.post("/api/reset-demo", async (c) => {
   return c.json({ ok: true, showcase_event_id: "evt_showcase_kestrel" });
 });
 
+// Mount v3 Apex routes (/api/audit/*, /api/webhooks/stripe, /api/outbound-webhooks/*, /api/mandates/*, /api/lab/*)
+app.route("/", v3Routes);
+
 export default {
   fetch: app.fetch,
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<ApexEnv>;

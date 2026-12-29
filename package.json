@@ -8,6 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "test": "vitest run",
+    "eval": "tsx scripts/run-eval.ts",
+    "verify-chain": "node scripts/verify-chain.mjs",
+    "train-risk-model": "node scripts/train-risk-model.mjs",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply churnguard-twin-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply churnguard-twin-db --remote",
@@ -27,8 +31,10 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
     "tailwindcss": "^4.1.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.0",
     "vite": "^7.2.0",
+    "vitest": "^5.1.2",
     "wrangler": "latest"
   },
   "allowScripts": {

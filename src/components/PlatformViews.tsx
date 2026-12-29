@@ -2,10 +2,8 @@ import {
   ArrowRight,
   Building2,
   Check,
-  CheckCircle2,
   Copy,
   ExternalLink,
-  Globe,
   KeyRound,
   Play,
   Plus,
@@ -39,6 +37,8 @@ import {
   fetchOffersLedger,
   type ByokSessionConfig,
 } from "../lib/api";
+import { MandatePanel } from "./MandatePanel";
+import { OutboundWebhooksPanel } from "./OutboundWebhooksPanel";
 
 export type PlatformTab =
   | "overview"
@@ -335,12 +335,12 @@ export function OverviewView({
               <ArrowRight className="h-3.5 w-3.5 text-[#94A3B8]" />
             </div>
             <div className="font-display text-sm font-semibold text-[#0F172A]">
-              Webhooks &amp; Webmaster Edge Console
+              Inbound Stripe &amp; Signed Outbound Webhooks
             </div>
             <p className="text-xs text-[#64748B] leading-relaxed">
-              Send real Stripe or Zendesk JSON webhooks, test <code className="font-mono">curl</code>{" "}
-              payloads, and verify <code className="font-mono">robots.txt</code> /{" "}
-              <code className="font-mono">sitemap.xml</code> health.
+              Verify raw-byte Stripe HMAC signatures on{" "}
+              <code className="font-mono">/api/webhooks/stripe</code> and dispatch SSRF-safe signed
+              outbound webhooks to <code className="font-mono">webhook.site</code> or Slack.
             </p>
           </button>
         </div>
@@ -1027,14 +1027,6 @@ interface WebhooksViewProps {
   onInspectEvent: (eventId: string) => void;
 }
 
-interface WebmasterCheckResult {
-  path: string;
-  label: string;
-  status: number | null;
-  ok: boolean;
-  latencyMs: number;
-}
-
 const DEFAULT_WEBHOOK_SAMPLE = {
   source: "stripe",
   type: "invoice.payment_failed",
@@ -1064,14 +1056,6 @@ export function WebhooksView({
   const [mode, setMode] = useState<EventMode>(defaultMode);
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [checks, setChecks] = useState<WebmasterCheckResult[]>([]);
-  const [checkingSeo, setCheckingSeo] = useState(false);
-  const [metaProbes, setMetaProbes] = useState<{
-    jsonLd: boolean;
-    openGraph: boolean;
-    canonical: boolean;
-    securityHeaders: boolean;
-  }>({ jsonLd: false, openGraph: false, canonical: false, securityHeaders: false });
 
   useEffect(() => {
     setMode(defaultMode);
@@ -1080,54 +1064,6 @@ export function WebhooksView({
   const origin =
     typeof window !== "undefined" ? window.location.origin : "https://churnguard-twin.pages.dev";
   const endpointUrl = `${origin}/api/webhook`;
-
-  const runWebmasterChecks = useCallback(async () => {
-    setCheckingSeo(true);
-    const targets = [
-      { path: "/robots.txt", label: "Robots Crawler Policy" },
-      { path: "/sitemap.xml", label: "XML Sitemap" },
-      { path: "/manifest.webmanifest", label: "PWA Web Manifest" },
-      { path: "/api/health", label: "Edge API Health" },
-    ];
-    const results: WebmasterCheckResult[] = [];
-    let hasSecHeader = false;
-    for (const t of targets) {
-      const start = performance.now();
-      try {
-        const res = await fetch(t.path);
-        if (t.path === "/api/health") {
-          hasSecHeader = res.headers.get("x-content-type-options") === "nosniff";
-        }
-        results.push({
-          path: t.path,
-          label: t.label,
-          status: res.status,
-          ok: res.ok,
-          latencyMs: Math.round(performance.now() - start),
-        });
-      } catch {
-        results.push({
-          path: t.path,
-          label: t.label,
-          status: null,
-          ok: false,
-          latencyMs: Math.round(performance.now() - start),
-        });
-      }
-    }
-    setChecks(results);
-    setMetaProbes({
-      jsonLd: Boolean(document.querySelector('script[type="application/ld+json"]')),
-      openGraph: Boolean(document.querySelector('meta[property="og:title"]')),
-      canonical: Boolean(document.querySelector('link[rel="canonical"]')),
-      securityHeaders: hasSecHeader,
-    });
-    setCheckingSeo(false);
-  }, []);
-
-  useEffect(() => {
-    void runWebmasterChecks();
-  }, [runWebmasterChecks]);
 
   const handleCopyEndpoint = async () => {
     try {
@@ -1159,11 +1095,11 @@ export function WebhooksView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A]">
-              Webhooks &amp; Webmaster Edge Console
+              Inbound Stripe &amp; Signed Outbound Webhooks
             </h1>
             <p className="mt-0.5 text-sm text-[#64748B]">
-              Connect Stripe or Zendesk directly to your Cloudflare Edge ingestion endpoint and
-              inspect live SEO / Webmaster readiness.
+              Ingest raw-byte HMAC-verified Stripe events (<code className="font-mono">/api/webhooks/stripe</code>),
+              test custom JSON payloads, and send SSRF-safe HMAC-signed outbound events.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-lg border border-[#E4E7EC] bg-white px-3 py-1.5">
@@ -1233,77 +1169,9 @@ export function WebhooksView({
             </button>
           </div>
 
-          {/* Right: Webmaster SEO Diagnostics + Recent Deliveries */}
+          {/* Right: SSRF-Safe Outbound Webhooks + Recent Deliveries */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-[#059669]" />
-                  <h2 className="font-display text-sm font-semibold text-[#0F172A]">
-                    Webmaster &amp; Edge SEO Diagnostics
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  disabled={checkingSeo}
-                  onClick={() => void runWebmasterChecks()}
-                  className="text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer"
-                >
-                  {checkingSeo ? "Checking..." : "Re-verify"}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {checks.map((c) => (
-                  <div
-                    key={c.path}
-                    className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F8F9FB] px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-medium text-[#0F172A]">{c.label}</div>
-                      <a
-                        href={c.path}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-[11px] text-[#1D4ED8] hover:underline"
-                      >
-                        {c.path}
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-                      <span className="text-[#64748B]">{c.latencyMs}ms</span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 font-semibold ${
-                          c.ok
-                            ? "bg-[#ECFDF5] text-[#059669]"
-                            : "bg-[#FEF2F2] text-[#DC2626]"
-                        }`}
-                      >
-                        {c.status ?? "ERR"}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 border-t border-[#F1F5F9] grid grid-cols-2 gap-2 text-[11px] text-[#475569]">
-                {[
-                  { label: "JSON-LD Schema", ok: metaProbes.jsonLd },
-                  { label: "OpenGraph Meta", ok: metaProbes.openGraph },
-                  { label: "Canonical Link", ok: metaProbes.canonical },
-                  { label: "nosniff Header", ok: metaProbes.securityHeaders },
-                ].map((probe) => (
-                  <div key={probe.label} className="flex items-center gap-1.5">
-                    <CheckCircle2
-                      className={`h-3.5 w-3.5 ${
-                        probe.ok ? "text-[#059669]" : "text-[#CBD5E1]"
-                      }`}
-                    />
-                    <span>{probe.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <OutboundWebhooksPanel />
 
             <div className="rounded-xl border border-[#E4E7EC] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
               <h2 className="font-display text-sm font-semibold text-[#0F172A]">
@@ -1438,10 +1306,12 @@ export function GovernanceView({
             Governance, Policy Caps &amp; Inference Security
           </h1>
           <p className="mt-0.5 text-sm text-[#64748B]">
-            Deterministic TypeScript rules enforced on every agent turn — independent of LLM prompt
+            Deterministic TypeScript rules enforced on every agent turn - independent of LLM prompt
             compliance.
           </p>
         </div>
+
+        <MandatePanel />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Policy Editor */}
@@ -1489,7 +1359,7 @@ export function GovernanceView({
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
                   <label htmlFor="gov-discount-num" className="font-medium text-[#0F172A]">
-                    Max Discount Cap (0–50%)
+                    Max Discount Cap (0-50%)
                   </label>
                   <div className="flex items-center gap-1">
                     <input
@@ -1520,7 +1390,7 @@ export function GovernanceView({
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
                   <label htmlFor="gov-pause-num" className="font-medium text-[#0F172A]">
-                    Max Billing Pause (0–30 days)
+                    Max Billing Pause (0-30 days)
                   </label>
                   <div className="flex items-center gap-1">
                     <input
@@ -1551,7 +1421,7 @@ export function GovernanceView({
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
                   <label htmlFor="gov-credit-num" className="font-medium text-[#0F172A]">
-                    Max One-Time Account Credit ($0–$1,000)
+                    Max One-Time Account Credit ($0-$1,000)
                   </label>
                   <div className="flex items-center gap-1">
                     <span className="font-mono text-xs text-[#64748B]">$</span>
@@ -1629,7 +1499,7 @@ export function GovernanceView({
                 </div>
                 <div>
                   <label htmlFor="gov-exit" className="block text-xs font-medium text-[#475569] mb-1">
-                    Safe Exit Risk (10–60%)
+                    Safe Exit Risk (10-60%)
                   </label>
                   <div className="flex items-center gap-1.5">
                     <input

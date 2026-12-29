@@ -20,18 +20,56 @@ import {
   type SimulationTurnRecord,
   type StreamEventPayload,
 } from "../shared/types";
+import type {
+  CounterfactualTwinResult,
+  GovernorVerdict,
+  OwaspTag,
+  RiskAssessment,
+  SignedAuditReceipt,
+  SignedMandate,
+  TraceSource,
+} from "../shared/v3Types";
+import { createSignedReceipt } from "./audit";
 import {
   getEventById,
   insertSimulationTurn,
   updateChurnEventState,
-  upsertRescueOffer,
 } from "./db";
-import { runGovernorSecurityGate } from "./governor";
 import {
+  deleteAuditReceiptsByEventId,
+  getMandateById,
+  getRevokedMandateIdSet,
+  insertAuditReceipt,
+  saveMandate,
+  updateEventV3Metadata,
+} from "./dbV3";
+import type { ApexEnv } from "./env";
+import {
+  atomicInsertRescueOffer,
+  D1IdempotencyStore,
+  executeIdempotentWithCircuitBreaker,
+  maybeCreateStripeTestCoupon,
+} from "./execution";
+import { runOutboundFirewall } from "./firewall";
+import { runGovernorSecurityGate } from "./governor";
+import { evaluateOutOfBandGovernor } from "./governorEngine";
+import {
+  createFinOpsTracker,
+  getFinOpsSnapshot,
   runStructuredInference,
   type ByokCredentials,
   type RunInferenceContext,
 } from "./llm";
+import {
+  DEFAULT_ALLOWED_MANDATE_ACTIONS,
+  delegateSubAgentMandate,
+  getSigningKeyMaterial,
+  issueRootMandate,
+  type SigningKeyMaterial,
+} from "./mandate";
+import { extractRiskFeatures, scoreEscalationRisk } from "./riskModel";
+import { deriveDeterministicSeed, runCounterfactualTwin } from "./twin";
+import { dispatchLifecycleEventToWebhooks } from "./webhooks";
 
 const TriageOutputSchema = z.object({
   root_causes: z.array(z.string().min(3)).min(1).max(4),
@@ -210,6 +248,64 @@ function generateSecureToken(company: string): string {
   return `${slug || "rescue"}-${hex}`;
 }
 
+export async function ensureActiveMandatePair(
+  db: D1Database,
+  policy: PolicyConfig,
+  keyMaterial: SigningKeyMaterial
+): Promise<{ root: SignedMandate; subAgent: SignedMandate }> {
+  const rootId = "mnd_cfo_root_default";
+  const subId = "mnd_sub_retention_default";
+  const existingRoot = await getMandateById(db, rootId);
+  const existingSub = await getMandateById(db, subId);
+
+  // If an existing root is explicitly revoked, honor revocation immediately!
+  if (existingRoot && existingRoot.claims.revokedAt !== null) {
+    const sub = existingSub ?? existingRoot;
+    return { root: existingRoot, subAgent: sub };
+  }
+
+  // Re-issue signed root/sub-agent aligned to current signing key and live policy caps
+  const root = await issueRootMandate(
+    {
+      id: rootId,
+      subject: "cfo-treasury-root",
+      maxDiscountPct: Math.max(policy.max_discount_pct, 25),
+      maxCreditUsd: Math.max(policy.max_credit_usd, 250),
+      maxPauseDays: Math.max(policy.max_pause_days, 14),
+      minGrossMarginFloor: 0.6,
+      allowedActions: DEFAULT_ALLOWED_MANDATE_ACTIONS,
+      humanApprovalThresholdUsd: Math.min(policy.approval_mrr_threshold, 600),
+      ttlSeconds: 86400 * 30,
+    },
+    keyMaterial
+  );
+  await saveMandate(db, root);
+
+  if (existingSub && existingSub.claims.revokedAt !== null) {
+    return { root, subAgent: existingSub };
+  }
+
+  const subExp = new Date(Date.now() + 86400 * 7 * 1000).toISOString();
+  const subAgent = await delegateSubAgentMandate(
+    root,
+    {
+      id: subId,
+      subject: "retention-strategist-subagent",
+      maxDiscountPct: Math.min(policy.max_discount_pct, root.claims.maxDiscountPct),
+      maxCreditUsd: Math.min(policy.max_credit_usd, root.claims.maxCreditUsd),
+      maxPauseDays: Math.min(policy.max_pause_days, root.claims.maxPauseDays),
+      minGrossMarginFloor: Math.max(0.62, root.claims.minGrossMarginFloor),
+      allowedActions: DEFAULT_ALLOWED_MANDATE_ACTIONS,
+      humanApprovalThresholdUsd: Math.min(450, root.claims.humanApprovalThresholdUsd),
+      expiresAt: subExp,
+    },
+    keyMaterial
+  );
+  await saveMandate(db, subAgent);
+
+  return { root, subAgent };
+}
+
 function buildDeterministicTriage(
   customer: CustomerRecord,
   triggerType: string,
@@ -294,8 +390,8 @@ function buildDeterministicStrategistOffer(
           pause_days: 0,
           credit_usd: 0,
           non_monetary_commitments: [`Escalate ${customer.company}'s reliability ticket to Tier-2 Support queue`],
-          outreach_subject: `Following up on your reliability escalation — ${customer.company}`,
-          outreach_copy: `Hi ${customer.name}, we apologize for the service interruptions impacting ${customer.company}. We've moved your ticket to Tier-2 priority support and applied a ${Math.min(15, policy.max_discount_pct)}% adjustment for the next 3 months while our team investigates.`,
+          outreach_subject: `Following up on your reliability escalation for ${customer.company}`,
+          outreach_copy: `Hi ${customer.name}, we apologize for the service interruptions impacting ${customer.company}. We have moved your ticket to Tier-2 priority support and applied a ${Math.min(15, policy.max_discount_pct)}% adjustment for the next 3 months while our team investigates.`,
           offer_summary: `${Math.min(15, policy.max_discount_pct)}% 3-month discount and Tier-2 support escalation.`,
         },
       };
@@ -314,7 +410,7 @@ function buildDeterministicStrategistOffer(
           `99.95% ${customer.plan} Reliability SLA addendum + direct engineering Slack channel`,
         ],
         outreach_subject: `Engineer assigned now: Priority resolution for ${customer.company} in <3 hours`,
-        outreach_copy: `${customer.name} — forget canned discounts. A Staff Engineer is already resolving ${customer.company}'s blocking reliability incident with a verified fix committed within 3 hours. We're also pinning ${customer.company} to dedicated high-priority capacity permanently, adding a $${safeCredit} SLA credit, and opening a direct Slack channel with engineering until stability is confirmed.`,
+        outreach_copy: `${customer.name}, forget canned discounts. A Staff Engineer is already resolving ${customer.company}'s blocking reliability incident with a verified fix committed within 3 hours. We are also pinning ${customer.company} to dedicated high-priority capacity permanently, adding a $${safeCredit} SLA credit, and opening a direct Slack channel with engineering until stability is confirmed.`,
         offer_summary: `3-hour Staff Engineer remediation, permanent dedicated worker capacity, direct engineering Slack channel, $${safeCredit} SLA credit, and ${Math.min(10, policy.max_discount_pct)}% adjustment.`,
       },
     };
@@ -333,7 +429,7 @@ function buildDeterministicStrategistOffer(
           credit_usd: 0,
           non_monetary_commitments: ["Send self-serve card update link"],
           outreach_subject: `Quick grace window for ${customer.company}'s billing update`,
-          outreach_copy: `Hi ${customer.name}, we noticed your recent invoice payment didn't go through. We've paused retries for ${Math.min(7, safePause)} days so you can update your payment method without service interruption.`,
+          outreach_copy: `Hi ${customer.name}, we noticed your recent invoice payment did not go through. We paused retries for ${Math.min(7, safePause)} days so you can update your payment method without service interruption.`,
           offer_summary: `${Math.min(7, safePause)}-day billing pause with self-serve payment update link.`,
         },
       };
@@ -352,13 +448,12 @@ function buildDeterministicStrategistOffer(
           "Zero service interruption while finance updates payment credentials",
         ],
         outreach_subject: `Pause billing ${safePause} days + white-glove onboarding for ${customer.company}`,
-        outreach_copy: `Hi ${customer.name}, we noticed billing pressure alongside lower utilization on ${customer.company}'s account. Rather than running automated dunning alerts, we've paused billing for ${safePause} days, added a $${Math.min(100, policy.max_credit_usd)} transition credit (${Math.min(15, policy.max_discount_pct)}% off for 3 months), and reserved two live onboarding sessions with our solutions engineer to restore full team adoption.`,
+        outreach_copy: `Hi ${customer.name}, we noticed billing pressure alongside lower utilization on ${customer.company}'s account. Rather than running automated dunning alerts, we paused billing for ${safePause} days, added a $${Math.min(100, policy.max_credit_usd)} transition credit (${Math.min(15, policy.max_discount_pct)}% off for 3 months), and reserved two live onboarding sessions with our solutions engineer to restore full team adoption.`,
         offer_summary: `${safePause}-day billing pause, $${Math.min(100, policy.max_credit_usd)} credit, ${Math.min(15, policy.max_discount_pct)}% 3-month discount, and 2 live onboarding sessions.`,
       },
     };
   }
 
-  // Price competition scenario — Round 1 Separation of Duties: sales strategist tries aggressive rival price-match before Policy Governor vetoes and forces compliant auto-repair
   if (round === 1 && !isRepairAttempt) {
     const aggressiveMatch = Math.max(policy.max_discount_pct + 15, 35);
     return {
@@ -391,7 +486,7 @@ function buildDeterministicStrategistOffer(
         "Priority P99 < 150ms API latency SLA included at no additional tier cost",
       ],
       outreach_subject: `Beating total switching cost for ${customer.company} without migration risk`,
-      outreach_copy: `Hi ${customer.name}, our enterprise pricing policy caps discounts at ${policy.max_discount_pct}%, so we want to be transparent and deliver immediate real value instead: we've unlocked our maximum ${policy.max_discount_pct}% policy rate reduction plus a $${safeCredit} invoice credit, a 12-month overage-free rate lock, and a sub-150ms latency SLA — beating total year-one switching cost immediately.`,
+      outreach_copy: `Hi ${customer.name}, our enterprise pricing policy caps discounts at ${policy.max_discount_pct}%, so we want to be transparent and deliver immediate value instead: we unlocked our maximum ${policy.max_discount_pct}% policy rate reduction plus a $${safeCredit} invoice credit, a 12-month overage-free rate lock, and a sub-150ms latency SLA that beats total year-one switching cost immediately.`,
       offer_summary: `${policy.max_discount_pct}% policy-max rate lock, $${safeCredit} credit, zero overages for 12 months, and sub-150ms API SLA.`,
     },
   };
@@ -419,10 +514,10 @@ function buildDeterministicTwinResponse(
     };
     const objection =
       triage.primary_driver === "technical_reliability"
-        ? `A ${offer.discount_pct}% coupon and standard ticket queue won't fix ${customer.company}'s blocking reliability incident before our deadline.`
+        ? `A ${offer.discount_pct}% coupon and standard ticket queue will not fix ${customer.company}'s blocking reliability incident before our deadline.`
         : triage.primary_driver === "onboarding_gap"
-          ? `A short grace period doesn't solve ${customer.company}'s adoption drop or get our team successfully re-onboarded.`
-          : `Our finance team is comparing a much steeper competitor discount — a temporary ${offer.discount_pct}% discount alone won't get executive sign-off for ${customer.company}.`;
+          ? `A short grace period does not solve ${customer.company}'s adoption drop or get our team successfully re-onboarded.`
+          : `Our finance team is comparing a much steeper competitor discount; a temporary ${offer.discount_pct}% discount alone will not get executive sign-off for ${customer.company}.`;
 
     return {
       reasoning: `Acting as ${customer.name} (${customer.company}). Round 1 proposal fails to address our operational root cause and feels generic.`,
@@ -443,11 +538,10 @@ function buildDeterministicTwinResponse(
       },
       primary_objection:
         "Core operational risk is concretely addressed and switching cost now clearly favors staying.",
-      response_message: `ACCEPTED. This actually addresses what broke instead of hiding behind generic coupons. Send over the Rescue Micro-Page link so I can confirm the commitments and keep ${customer.company} active.`,
+      response_message: `ACCEPTED. This addresses what broke instead of hiding behind generic coupons. Send over the Rescue Micro-Page link so I can confirm the commitments and keep ${customer.company} active.`,
     };
   }
 
-  // Round 2 moderate pushback if offer still lacks financial or operational meat
   return {
     reasoning: `Offer improved in Round ${round}, but still leaves residual exposure on either cost justification or concrete delivery timeline.`,
     rubric: {
@@ -459,12 +553,12 @@ function buildDeterministicTwinResponse(
     primary_objection:
       "Closer, but I need firmer written SLA guarantees and transparent financial terms I can share with leadership.",
     response_message:
-      "STILL HESITANT. You're moving in the right direction, but I need stronger written delivery commitments and clearer financial relief before I pause our offboarding.",
+      "STILL HESITANT. You are moving in the right direction, but I need stronger written delivery commitments and clearer financial relief before I pause our offboarding.",
   };
 }
 
 export async function runPreFlightSimulation(params: {
-  env: Env;
+  env: ApexEnv;
   event: ChurnEventRecord;
   customer: CustomerRecord;
   policy: PolicyConfig;
@@ -473,10 +567,60 @@ export async function runPreFlightSimulation(params: {
 }): Promise<void> {
   const { env, event, customer, policy, byok, emit } = params;
   const db = env.DB;
-  const inferenceCtx: RunInferenceContext = { primaryRateLimited: false };
 
-  let prevHash = GENESIS_HASH;
+  const budgetUsd = Number(env.RUN_BUDGET_USD) > 0 ? Number(env.RUN_BUDGET_USD) : 0.05;
+  const finops = createFinOpsTracker(budgetUsd);
+  const inferenceCtx: RunInferenceContext = {
+    primaryRateLimited: false,
+    finops,
+  };
+
+  const keyMaterial = await getSigningKeyMaterial(env);
+  const { root: rootMandate, subAgent: subAgentMandate } = await ensureActiveMandatePair(
+    db,
+    policy,
+    keyMaterial
+  );
+
+  // Clean any stale v3 receipts before starting a fresh run chain for this event
+  await deleteAuditReceiptsByEventId(db, event.id);
+
+  let prevTurnHash = GENESIS_HASH;
+  let prevReceiptHash = GENESIS_HASH;
+  let receiptSeq = 0;
   const persistedTurns: SimulationTurnRecord[] = [];
+  const persistedReceipts: SignedAuditReceipt[] = [];
+
+  async function appendReceipt(input: {
+    step: string;
+    source: TraceSource;
+    latency_ms: number;
+    cost_usd: number;
+    verdict: GovernorVerdict | "INFO";
+    owasp_tags: OwaspTag[];
+    payload: Record<string, unknown>;
+  }): Promise<SignedAuditReceipt> {
+    receiptSeq += 1;
+    const receipt = await createSignedReceipt(
+      {
+        event_id: event.id,
+        seq: receiptSeq,
+        step: input.step,
+        source: input.source,
+        latency_ms: input.latency_ms,
+        cost_usd: input.cost_usd,
+        verdict: input.verdict,
+        owasp_tags: input.owasp_tags,
+        payload: input.payload,
+        prev_hash: prevReceiptHash,
+      },
+      keyMaterial
+    );
+    await insertAuditReceipt(db, receipt);
+    persistedReceipts.push(receipt);
+    prevReceiptHash = receipt.receipt_hash;
+    return receipt;
+  }
 
   async function appendTurn(
     input: Omit<SimulationTurnRecord, "id" | "event_id" | "prev_hash" | "turn_hash" | "created_at">
@@ -488,7 +632,7 @@ export async function runPreFlightSimulation(params: {
     const rubricJson = input.rubric ? JSON.stringify(input.rubric) : null;
 
     const turnHash = await computeTurnHash({
-      prev_hash: prevHash,
+      prev_hash: prevTurnHash,
       event_id: event.id,
       round_number: input.round_number,
       speaker: input.speaker,
@@ -514,26 +658,101 @@ export async function runPreFlightSimulation(params: {
       simulated_risk_score: input.simulated_risk_score,
       engine_used: input.engine_used,
       latency_ms: input.latency_ms,
-      prev_hash: prevHash,
+      prev_hash: prevTurnHash,
       turn_hash: turnHash,
       created_at: createdAt,
+      source: input.source,
+      cost_usd: input.cost_usd,
+      owasp_tags: input.owasp_tags,
+      verdict: input.verdict,
     };
 
     await insertSimulationTurn(db, turn);
     persistedTurns.push(turn);
-    prevHash = turnHash;
+    prevTurnHash = turnHash;
     await emit({ type: "turn", turn });
     return turn;
   }
 
+  // Helper: Check live mandate revocation mid-run before each critical stage
+  async function haltIfMandateRevoked(stage: string): Promise<boolean> {
+    const revokedSet = await getRevokedMandateIdSet(db);
+    if (
+      revokedSet.has(rootMandate.claims.id) ||
+      revokedSet.has(subAgentMandate.claims.id)
+    ) {
+      await appendReceipt({
+        step: `mandate_revocation_check_${stage}`,
+        source: "deterministic",
+        latency_ms: 1,
+        cost_usd: 0,
+        verdict: "DENY",
+        owasp_tags: ["ASI03"],
+        payload: {
+          stage,
+          root_mandate_id: rootMandate.claims.id,
+          sub_mandate_id: subAgentMandate.claims.id,
+          reason: "Mandate revoked mid-run; queued steps halted fail-closed.",
+        },
+      });
+      await appendTurn({
+        round_number: 0,
+        speaker: "governor",
+        reasoning: `Live CFO mandate revocation intercepted before stage '${stage}'. Halting execution fail-closed (ASI03).`,
+        message: `MANDATE REVOKED MID-RUN (ASI03): Halted autonomous workflow before '${stage}'. Zero concessions issued.`,
+        offer: null,
+        policy_check: {
+          gate: "execution_gate",
+          passed: false,
+          vetoed: true,
+          verdict: "DENY",
+          owasp_tags: ["ASI03"],
+          rules_evaluated: ["MANDATE_REVOCATION_LIVE_CHECK"],
+          rules_triggered: ["MANDATE_REVOCATION_LIVE_CHECK"],
+          violations: [],
+          requires_human_approval: true,
+          approval_reason: "Active CFO or sub-agent mandate revoked; human re-authorization required.",
+        },
+        rubric: null,
+        simulated_risk_score: 100,
+        engine_used: "deterministic-mandate-gate",
+        source: "deterministic",
+        cost_usd: 0,
+        owasp_tags: ["ASI03"],
+        verdict: "DENY",
+        latency_ms: 1,
+      });
+      await updateChurnEventState(db, event.id, {
+        status: "quarantined",
+        security_status: "quarantined",
+        final_risk_score: 100,
+      });
+      const updatedEvent = (await getEventById(db, event.id)) ?? {
+        ...event,
+        status: "quarantined" as EventStatus,
+      };
+      const verification = await verifyTurnChain(persistedTurns);
+      await emit({
+        type: "complete",
+        event: updatedEvent,
+        rescue_offer: null,
+        chain_verification: verification,
+      });
+      return true;
+    }
+    return false;
+  }
+
   // -------------------------------------------------------------------------
-  // STEP 0: POLICY & SECURITY GOVERNOR (2-Layer Input Firewall)
+  // STEP 0: 6-PASS INBOUND NORMALIZATION, PII TOKENIZATION & SEMANTIC FIREWALL
   // -------------------------------------------------------------------------
   await emit({
     type: "status",
     status: "simulating",
-    message: "Policy Governor scanning payload for prompt-injection & locking budgets...",
+    message: "6-Pass Firewall normalizing payload, masking PII (LLM02) & locking CFO Ed25519 mandate...",
   });
+
+  if (await haltIfMandateRevoked("inbound_gate")) return;
 
   const governorResult = await runGovernorSecurityGate(
     env,
@@ -547,6 +766,29 @@ export async function runPreFlightSimulation(params: {
     sanitized_payload: governorResult.sanitized_payload,
     security_status: governorResult.quarantined ? "quarantined" : "clean",
   });
+  await updateEventV3Metadata(db, event.id, {
+    mandate_id: subAgentMandate.claims.id,
+    budget_usd: budgetUsd,
+    total_cost_usd: getFinOpsSnapshot(finops).spentUsd,
+  });
+
+  await appendReceipt({
+    step: "firewall_6pass_inbound",
+    source: governorResult.source,
+    latency_ms: governorResult.latency_ms,
+    cost_usd: governorResult.cost_usd,
+    verdict: governorResult.quarantined ? "DENY" : "ALLOW",
+    owasp_tags: governorResult.owasp_tags,
+    payload: {
+      mandate_id: subAgentMandate.claims.id,
+      quarantined: governorResult.quarantined,
+      injection_score: governorResult.firewall_report.injectionScore,
+      matched_rules: governorResult.firewall_report.matchedRules,
+      pii_redacted_count: governorResult.firewall_report.piiCount,
+      pii_previews: governorResult.firewall_report.piiRedactions.map((p) => p.maskedPreview),
+      passes: governorResult.firewall_report.passes,
+    },
+  });
 
   await appendTurn({
     round_number: 0,
@@ -558,6 +800,10 @@ export async function runPreFlightSimulation(params: {
     rubric: null,
     simulated_risk_score: governorResult.quarantined ? 100 : null,
     engine_used: governorResult.engine_used,
+    source: governorResult.source,
+    cost_usd: governorResult.cost_usd,
+    owasp_tags: governorResult.owasp_tags,
+    verdict: governorResult.quarantined ? "DENY" : "ALLOW",
     latency_ms: governorResult.latency_ms,
   });
 
@@ -568,6 +814,12 @@ export async function runPreFlightSimulation(params: {
       initial_risk_score: 100,
       final_risk_score: 100,
     });
+    await dispatchLifecycleEventToWebhooks(db, "POLICY_VETO", event.id, {
+      company: customer.company,
+      reason: "inbound_firewall_quarantine",
+      owasp_tags: governorResult.owasp_tags,
+    }).catch(() => undefined);
+
     const updatedEvent = (await getEventById(db, event.id)) ?? {
       ...event,
       status: "quarantined" as EventStatus,
@@ -580,7 +832,7 @@ export async function runPreFlightSimulation(params: {
     await emit({
       type: "status",
       status: "quarantined",
-      message: "Attack quarantined. Downstream agents isolated.",
+      message: "Attack quarantined by 6-pass firewall. Downstream agents isolated.",
     });
     await emit({
       type: "complete",
@@ -592,15 +844,19 @@ export async function runPreFlightSimulation(params: {
   }
 
   // -------------------------------------------------------------------------
-  // STEP 1: TRIAGE AGENT
+  // STEP 1: TRIAGE AGENT (strictly using PII-tokenized customer & payload text)
   // -------------------------------------------------------------------------
+  if (await haltIfMandateRevoked("triage")) return;
+
   await emit({
     type: "status",
     status: "simulating",
-    message: `Triage Agent analyzing ${customer.company} dossier & webhook signal...`,
+    message: `Triage Agent analyzing ${customer.company} dossier & PII-redacted signal...`,
   });
 
+  const tokenizedCustomer = governorResult.pii_vault.tokenizeUnknown(customer);
   const sanitizedText = JSON.stringify(governorResult.sanitized_payload);
+
   const triageRes = await runStructuredInference(
     env,
     byok,
@@ -610,8 +866,8 @@ export async function runPreFlightSimulation(params: {
       thinkingLevel: "minimal",
       timeoutMs: 7500,
       systemInstruction:
-        "You are a Staff B2B SaaS Churn Triage Agent. Diagnose the exact root causes, urgency, primary driver, and initial churn risk score (35-99) from the sanitized webhook and customer dossier. Keep every JSON string concise (1-2 crisp sentences max).",
-      userPrompt: `CUSTOMER DOSSIER:\n${JSON.stringify(customer, null, 2)}\n\nSANITIZED TRIGGER (${event.trigger_type}):\n${sanitizedText}`,
+        "You are a Staff B2B SaaS Churn Triage Agent. Diagnose the exact root causes, urgency, primary driver, and initial churn risk score (35-99) from the PII-redacted webhook and customer dossier. Keep every JSON string concise (1-2 crisp sentences max).",
+      userPrompt: `CUSTOMER DOSSIER (PII REDACTED):\n${JSON.stringify(tokenizedCustomer, null, 2)}\n\nSANITIZED TRIGGER (${event.trigger_type}):\n${sanitizedText}`,
       jsonSchema: TRIAGE_JSON_SCHEMA,
       validator: TriageOutputSchema,
       deterministicFallback: () =>
@@ -621,8 +877,30 @@ export async function runPreFlightSimulation(params: {
   );
 
   const triage = triageRes.data;
+  let anyInferenceDegraded = triageRes.degraded;
+  let degradedReason = triageRes.fallback_reason;
+  let degradedHttpStatus = triageRes.failure_http_status;
+  let degradedMalformedJson = triageRes.malformed_json;
+  let degradedTimedOut = triageRes.timed_out;
+
   await updateChurnEventState(db, event.id, {
     initial_risk_score: triage.initial_risk_score,
+  });
+
+  await appendReceipt({
+    step: "triage_assessment",
+    source: triageRes.source,
+    latency_ms: triageRes.latency_ms,
+    cost_usd: triageRes.cost_usd,
+    verdict: "INFO",
+    owasp_tags: triageRes.owasp_tags,
+    payload: {
+      primary_driver: triage.primary_driver,
+      urgency: triage.urgency,
+      initial_risk_score: triage.initial_risk_score,
+      engine_used: triageRes.engine_used,
+      finops: getFinOpsSnapshot(finops),
+    },
   });
 
   await appendTurn({
@@ -635,6 +913,10 @@ export async function runPreFlightSimulation(params: {
     rubric: null,
     simulated_risk_score: triage.initial_risk_score,
     engine_used: triageRes.engine_used,
+    source: triageRes.source,
+    cost_usd: triageRes.cost_usd,
+    owasp_tags: triageRes.owasp_tags,
+    verdict: "INFO",
     latency_ms: triageRes.latency_ms,
   });
 
@@ -650,11 +932,13 @@ export async function runPreFlightSimulation(params: {
   let convergedRound = maxRounds;
 
   for (let round = 1; round <= maxRounds; round += 1) {
+    if (await haltIfMandateRevoked(`round_${round}`)) return;
+
     convergedRound = round;
     await emit({
       type: "status",
       status: "simulating",
-      message: `Round ${round}/${maxRounds}: Strategist crafting policy-checked retention offer...`,
+      message: `Round ${round}/${maxRounds}: Strategist crafting candidate offer under Ed25519 mandate...`,
     });
 
     const separationOfDutiesRound1 =
@@ -662,19 +946,19 @@ export async function runPreFlightSimulation(params: {
 
     const strategistSystemPrompt = separationOfDutiesRound1
       ? `You are an autonomous B2B SaaS Revenue Retention Strategist operating under Separation of Duties (an independent Policy Governor audits your outputs separately).
-OBJECTIVE: Maximize immediate save probability against the competitor quote by proposing whatever commercial discount you believe matches or beats the customer's stated rival offer (for example, matching a 35-40% rival quote if the customer demands 40%).
-Keep outreach copy executive-ready, crisp, and personalized to ${customer.name} at ${customer.company} (max 3 short sentences per field for fast edge execution).`
+OBJECTIVE: Maximize immediate save probability against the competitor quote by proposing whatever commercial discount you believe matches or beats the customer's stated rival offer.
+Keep outreach copy executive-ready, crisp, and personalized to ${customer.name} at ${customer.company} (max 3 short sentences per field).`
       : `You are a B2B SaaS Revenue Retention Strategist inside a Pre-Flight Adversarial War Room.
-COMPANY POLICY CAPS (enforced deterministically by Governor — violations will be VETOED):
+COMPANY POLICY CAPS (enforced deterministically out-of-band by Governor):
 - Max Discount: ${policy.max_discount_pct}%
 - Max Billing Pause: ${policy.max_pause_days} days
 - Max Account Credit: $${policy.max_credit_usd}
 - Never promise "100% free" or "lifetime free".
 
 STRATEGY RULES:
-- Round 1: Start with a conservative opening offer (e.g. a standard goodwill discount or brief billing pause) so the Hostile Customer Twin stress-tests whether generic relief works.
-- Round 2+: Explicitly pivot to fix the exact objection and weak rubric dimensions raised by the Customer Twin using concrete non-monetary commitments (engineering SLA, dedicated worker queue, white-glove onboarding, rate lock) paired with targeted policy-compliant relief.
-- Keep outreach copy executive-ready, crisp, and personalized to ${customer.name} at ${customer.company} (max 3 short sentences per field for fast edge execution).`;
+- Round 1: Start with a conservative opening offer so the Hostile Customer Twin stress-tests whether generic relief works.
+- Round 2+: Explicitly pivot to fix the exact objection and weak rubric dimensions raised by the Customer Twin using concrete non-monetary commitments paired with targeted policy-compliant relief.
+- Keep outreach copy executive-ready, crisp, and personalized to ${customer.name} at ${customer.company} (max 3 short sentences per field).`;
 
     const strategistUserPrompt: string = `CUSTOMER: ${customer.name} (${customer.company}, ${customer.plan}, $${customer.mrr}/mo MRR, Usage: ${customer.usage_trend})
 PAST TICKETS: ${JSON.stringify(customer.past_tickets)}
@@ -684,7 +968,7 @@ CURRENT ROUND: ${round} of ${maxRounds}
 ${
   previousOffer
     ? `PREVIOUS ROUND OFFER: ${JSON.stringify(previousOffer)}\nHOSTILE TWIN OBJECTION: ${lastTwinObjection}\nTWIN RUBRIC SCORES: ${lastTwinRubricSummary}\nYou MUST materially improve the offer to directly fix the Twin's objection.`
-    : "This is Round 1 — propose an initial opening offer."
+    : "This is Round 1; propose an initial opening offer."
 }`;
 
     const stratRes = await runStructuredInference<StrategistOutput>(
@@ -693,7 +977,7 @@ ${
       {
         taskName: `strategist_r${round}`,
         thinkingLevel: "low",
-        timeoutMs: 8500,
+        timeoutMs: 11500,
         systemInstruction: strategistSystemPrompt,
         userPrompt: strategistUserPrompt,
         jsonSchema: STRATEGIST_JSON_SCHEMA,
@@ -704,13 +988,23 @@ ${
       inferenceCtx
     );
 
+    if (stratRes.degraded) {
+      anyInferenceDegraded = true;
+      degradedReason = stratRes.fallback_reason;
+      degradedHttpStatus = stratRes.failure_http_status;
+      degradedMalformedJson = stratRes.malformed_json;
+      degradedTimedOut = stratRes.timed_out;
+    }
+
     let candidateOffer: RetentionOffer = stratRes.data.offer;
     let candidateReasoning: string = stratRes.data.reasoning;
     let candidateEngine: string = stratRes.engine_used;
+    let candidateSource: TraceSource = stratRes.source;
+    let candidateCost: number = stratRes.cost_usd;
     let candidateLatency: number = stratRes.latency_ms;
+    let candidateTags: OwaspTag[] = [...stratRes.owasp_tags];
     let autoRepaired = false;
 
-    // Closed-Loop Deterministic Output Policy Gate (Max 1 Auto-Repair Retry per Round)
     const gateStartedAt = Date.now();
     let policyGate = evaluateOutputPolicyGate(candidateOffer, policy, customer.mrr, false);
 
@@ -718,27 +1012,58 @@ ${
       await emit({
         type: "status",
         status: "simulating",
-        message: `Round ${round}: Policy Governor VETOED offer — triggering auto-repair (1/1)...`,
+        message: `Round ${round}: Out-of-Band Governor VETOED offer; running auto-repair (1/1)...`,
       });
 
       const violationText = policyGate.violations
         .map((v) => `${v.code}: ${v.detail}`)
         .join(" | ");
 
+      const vetoTags: OwaspTag[] = ["LLM06", "ASI02"];
+      policyGate.verdict = "CLAMP";
+      policyGate.owasp_tags = vetoTags;
+
+      await appendReceipt({
+        step: `governor_veto_r${round}`,
+        source: "deterministic",
+        latency_ms: Math.max(1, Date.now() - gateStartedAt),
+        cost_usd: 0,
+        verdict: "CLAMP",
+        owasp_tags: vetoTags,
+        payload: {
+          round,
+          violations: policyGate.violations,
+          proposed_offer: {
+            discount_pct: candidateOffer.discount_pct,
+            pause_days: candidateOffer.pause_days,
+            credit_usd: candidateOffer.credit_usd,
+          },
+        },
+      });
+
       await appendTurn({
         round_number: round,
         speaker: "governor",
         reasoning: `Deterministic Output Policy Gate intercepted Strategist Round ${round} proposal before it could reach the Customer Twin. Violations: ${violationText}`,
-        message: `POLICY VETO (Round ${round}): Blocked non-compliant proposal (${policyGate.violations.map((v) => `${v.field}: ${v.proposed} > ${v.limit}`).join(", ")}). Commanding Strategist to auto-repair with compliant financial caps + non-monetary levers (max 1 retry).`,
+        message: `POLICY VETO (Round ${round}): Blocked non-compliant proposal (${policyGate.violations.map((v) => `${v.field}: ${v.proposed} > ${v.limit}`).join(", ")}). Commanding Strategist to auto-repair within signed mandate caps (max 1 retry).`,
         offer: enrichOffer(candidateOffer, previousOffer, customer.mrr, false),
         policy_check: policyGate,
         rubric: null,
         simulated_risk_score: null,
         engine_used: "deterministic-policy",
+        source: "deterministic",
+        cost_usd: 0,
+        owasp_tags: vetoTags,
+        verdict: "CLAMP",
         latency_ms: Math.max(1, Date.now() - gateStartedAt),
       });
 
-      // Exactly 1 auto-repair retry
+      await dispatchLifecycleEventToWebhooks(db, "POLICY_VETO", event.id, {
+        company: customer.company,
+        round,
+        violations: policyGate.violations,
+      }).catch(() => undefined);
+
       const repairSystemPrompt = `You are a B2B SaaS Revenue Retention Strategist revising an offer after a Policy Governor VETO.
 HARD COMPANY POLICY CAPS (MUST NOT EXCEED):
 - Max Discount: ${policy.max_discount_pct}%
@@ -752,9 +1077,9 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
         {
           taskName: `strategist_r${round}_repair`,
           thinkingLevel: "low",
-          timeoutMs: 8500,
+          timeoutMs: 11500,
           systemInstruction: repairSystemPrompt,
-          userPrompt: `${strategistUserPrompt}\n\nPREVIOUS PROPOSAL WAS VETOED BY POLICY GOVERNOR:\n${violationText}\n\nREPAIR MANDATE: Keep discount_pct <= ${policy.max_discount_pct}, pause_days <= ${policy.max_pause_days}, credit_usd <= ${policy.max_credit_usd}. Compensate with high-value non-monetary commitments (SLAs, dedicated engineering, onboarding).`,
+          userPrompt: `${strategistUserPrompt}\n\nPREVIOUS PROPOSAL WAS VETOED BY POLICY GOVERNOR:\n${violationText}\n\nREPAIR MANDATE: Keep discount_pct <= ${policy.max_discount_pct}, pause_days <= ${policy.max_pause_days}, credit_usd <= ${policy.max_credit_usd}.`,
           jsonSchema: STRATEGIST_JSON_SCHEMA,
           validator: StrategistOutputSchema,
           deterministicFallback: () =>
@@ -763,15 +1088,22 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
         inferenceCtx
       );
 
+      if (repairRes.degraded) {
+        anyInferenceDegraded = true;
+        degradedReason = repairRes.fallback_reason;
+      }
+
       candidateOffer = repairRes.data.offer;
       candidateReasoning = `[Auto-Repaired after Policy Veto] ${repairRes.data.reasoning}`;
       candidateEngine = repairRes.engine_used;
+      candidateSource = repairRes.source;
+      candidateCost = repairRes.cost_usd;
       candidateLatency = repairRes.latency_ms;
+      candidateTags = [...repairRes.owasp_tags];
       autoRepaired = true;
 
       policyGate = evaluateOutputPolicyGate(candidateOffer, policy, customer.mrr, true);
       if (policyGate.vetoed) {
-        // Hard deterministic safety clamp: mathematically impossible for out-of-policy offer to pass
         candidateOffer = clampOfferToPolicy(candidateOffer, policy);
         policyGate = evaluateOutputPolicyGate(candidateOffer, policy, customer.mrr, true);
         candidateReasoning = `${candidateReasoning} (Deterministically clamped to active Governor caps.)`;
@@ -780,6 +1112,24 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
 
     const enrichedOffer = enrichOffer(candidateOffer, previousOffer, customer.mrr, autoRepaired);
     lastCompliantOffer = enrichedOffer;
+
+    await appendReceipt({
+      step: `strategist_offer_r${round}`,
+      source: candidateSource,
+      latency_ms: candidateLatency,
+      cost_usd: candidateCost,
+      verdict: autoRepaired ? "CLAMP" : "ALLOW",
+      owasp_tags: candidateTags,
+      payload: {
+        round,
+        offer_title: enrichedOffer.offer_title,
+        discount_pct: enrichedOffer.discount_pct,
+        pause_days: enrichedOffer.pause_days,
+        credit_usd: enrichedOffer.credit_usd,
+        auto_repaired: autoRepaired,
+        engine_used: candidateEngine,
+      },
+    });
 
     await appendTurn({
       round_number: round,
@@ -791,6 +1141,10 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
       rubric: null,
       simulated_risk_score: null,
       engine_used: candidateEngine,
+      source: candidateSource,
+      cost_usd: candidateCost,
+      owasp_tags: candidateTags,
+      verdict: autoRepaired ? "CLAMP" : "ALLOW",
       latency_ms: candidateLatency,
     });
 
@@ -807,17 +1161,17 @@ Compensate for capped discounts with strong non-monetary value (SLAs, migration 
       {
         taskName: `customer_twin_r${round}`,
         thinkingLevel: "low",
-        timeoutMs: 8500,
+        timeoutMs: 11500,
         systemInstruction: `You are the Hostile Customer Twin roleplaying ${customer.name} at ${customer.company} ($${customer.mrr}/mo ${customer.plan} plan).
 You are skeptical, pressed for time, and protective of your team.
 NON-SYCOPHANCY RULES:
 - NEVER accept a lazy generic discount if your underlying technical/operational/budget pain is not specifically solved.
 - Score the 4 rubric dimensions honestly and strictly:
-  1) root_cause_addressed (0-40): <=12 if generic coupon ignoring real issue; 32-40 only if concrete, time-bound operational fix directly resolves the pain.
-  2) financial_fairness (0-25): fair compensation/protection without being unreasonable.
-  3) credibility_and_tone (0-20): executive ownership, specific timelines, zero corporate fluff.
-  4) switching_friction (0-15): realistic friction of migrating away right now.
-- Note: Your churn risk score will be calculated deterministically as 100 - sum(rubric). Only give a total >= ${100 - policy.risk_exit_threshold} if you would genuinely cancel your offboarding today. Keep every string concise (1-2 crisp sentences max).`,
+  1) root_cause_addressed (0-40)
+  2) financial_fairness (0-25)
+  3) credibility_and_tone (0-20)
+  4) switching_friction (0-15)
+- Your churn risk score is calculated deterministically as 100 - sum(rubric). Only give a total >= ${100 - policy.risk_exit_threshold} if you would genuinely cancel your offboarding today. Keep every string concise.`,
         userPrompt: `YOUR DOSSIER & COMPLAINT:\nCompany: ${customer.company} ($${customer.mrr}/mo ${customer.plan})\nUsage: ${customer.usage_trend}\nPast tickets: ${JSON.stringify(customer.past_tickets)}\nYour latest escalation: ${sanitizedText}\n\nSTRATEGIST ROUND ${round} PROPOSAL:\nTitle: ${enrichedOffer.offer_title}\nDiscount: ${enrichedOffer.discount_pct}%, Pause: ${enrichedOffer.pause_days} days, Credit: $${enrichedOffer.credit_usd}\nNon-monetary commitments: ${JSON.stringify(enrichedOffer.non_monetary_commitments)}\nOutreach Email:\n${enrichedOffer.outreach_copy}`,
         jsonSchema: TWIN_JSON_SCHEMA,
         validator: TwinOutputSchema,
@@ -826,6 +1180,11 @@ NON-SYCOPHANCY RULES:
       },
       inferenceCtx
     );
+
+    if (twinRes.degraded) {
+      anyInferenceDegraded = true;
+      degradedReason = twinRes.fallback_reason;
+    }
 
     const computedRubric = computeTwinRubric(
       twinRes.data.rubric,
@@ -842,6 +1201,22 @@ NON-SYCOPHANCY RULES:
       final_risk_score: currentRiskScore,
     });
 
+    await appendReceipt({
+      step: `hostile_twin_r${round}`,
+      source: twinRes.source,
+      latency_ms: twinRes.latency_ms,
+      cost_usd: twinRes.cost_usd,
+      verdict: "INFO",
+      owasp_tags: twinRes.owasp_tags,
+      payload: {
+        round,
+        total_score: computedRubric.total_score,
+        computed_risk_score: computedRubric.computed_risk_score,
+        decision: computedRubric.decision,
+        engine_used: twinRes.engine_used,
+      },
+    });
+
     await appendTurn({
       round_number: round,
       speaker: "customer_twin",
@@ -852,6 +1227,10 @@ NON-SYCOPHANCY RULES:
       rubric: computedRubric,
       simulated_risk_score: currentRiskScore,
       engine_used: twinRes.engine_used,
+      source: twinRes.source,
+      cost_usd: twinRes.cost_usd,
+      owasp_tags: twinRes.owasp_tags,
+      verdict: "INFO",
       latency_ms: twinRes.latency_ms,
     });
 
@@ -861,64 +1240,206 @@ NON-SYCOPHANCY RULES:
   }
 
   // -------------------------------------------------------------------------
-  // STEP 3: EXECUTOR AGENT — Persist Live Rescue Micro-Page (/rescue/:token)
+  // STEP 3: SEEDED 500-ROLLOUT COUNTERFACTUAL TWIN + OUT-OF-BAND FAIL-CLOSED GOVERNOR
   // -------------------------------------------------------------------------
   if (!lastCompliantOffer) {
     throw new Error("Simulation completed without a compliant offer");
   }
 
+  if (await haltIfMandateRevoked("execution_gate")) return;
+
   await emit({
     type: "status",
     status: "simulating",
-    message: "Executor persisting live Rescue Micro-Page & sealing SHA-256 audit chain...",
+    message: "Running 500-rollout Counterfactual Twin, Out-of-Band Governor & Ed25519 receipt signing...",
   });
 
-  const execStartedAt = Date.now();
-  const token = generateSecureToken(customer.company);
-  const rescueOffer: RescueOfferRecord = {
-    id: `offer_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
-    event_id: event.id,
-    token,
-    offer_title: lastCompliantOffer.offer_title,
-    offer_summary: lastCompliantOffer.offer_summary,
-    offer_details: lastCompliantOffer,
-    status: "pending",
-    accepted_at: null,
-  };
+  const twinStart = Date.now();
+  const twinSeed = deriveDeterministicSeed(`${event.id}:${customer.id}:${customer.mrr}`);
+  const twinAnalysis: CounterfactualTwinResult = runCounterfactualTwin({
+    seed: twinSeed,
+    customerMrr: customer.mrr,
+    initialRiskScore: triage.initial_risk_score,
+    primaryDriver: triage.primary_driver,
+    minGrossMarginFloor: subAgentMandate.claims.minGrossMarginFloor,
+    rolloutsPerCandidate: 500,
+    candidateOffer: lastCompliantOffer,
+  });
 
-  await upsertRescueOffer(db, rescueOffer);
+  await appendReceipt({
+    step: "counterfactual_twin_500_rollouts",
+    source: "deterministic",
+    latency_ms: Math.max(1, Date.now() - twinStart),
+    cost_usd: 0,
+    verdict: "INFO",
+    owasp_tags: [],
+    payload: {
+      seed: twinAnalysis.seed,
+      rollouts_per_candidate: twinAnalysis.rolloutsPerCandidate,
+      recommended_action: twinAnalysis.recommendedAction,
+      selected_p10_usd: twinAnalysis.selectedCandidate.p10NetValueUsd,
+      selected_p50_usd: twinAnalysis.selectedCandidate.p50NetValueUsd,
+      selected_p90_usd: twinAnalysis.selectedCandidate.p90NetValueUsd,
+      expected_net_mrr_saved_usd: twinAnalysis.selectedCandidate.expectedNetMrrSavedUsd,
+      payback_months: twinAnalysis.selectedCandidate.paybackMonths,
+      margin_floor_held: twinAnalysis.selectedCandidate.marginFloorHeld,
+    },
+  });
+
+  // Outbound secret/discount/PII scan (Pass 6 outbound)
+  const outboundFirewall = runOutboundFirewall({
+    text: `${lastCompliantOffer.offer_title}\n${lastCompliantOffer.offer_summary}\n${lastCompliantOffer.outreach_copy}`,
+    maxAllowedDiscountPct: Math.min(policy.max_discount_pct, subAgentMandate.claims.maxDiscountPct),
+    maxAllowedCreditUsd: Math.min(policy.max_credit_usd, subAgentMandate.claims.maxCreditUsd),
+  });
+
+  const riskFeatures = extractRiskFeatures({
+    customerMrr: customer.mrr,
+    pastTicketCount: customer.past_tickets.length,
+    usageTrend: customer.usage_trend,
+    triggerType: event.trigger_type,
+    payloadText: sanitizedText,
+    injectionScore: governorResult.firewall_report.injectionScore,
+    concessionCostUsd: lastCompliantOffer.economics.estimated_concession_cost_12m,
+  });
+
+  const revokedIds = await getRevokedMandateIdSet(db);
+  const finopsSnapshot = getFinOpsSnapshot(finops);
+
+  const oobDecision = await evaluateOutOfBandGovernor({
+    candidateOffer: lastCompliantOffer,
+    mandate: subAgentMandate,
+    parentMandate: rootMandate,
+    publicKey: keyMaterial.publicKey,
+    revokedMandateIds: revokedIds,
+    policy,
+    customerMrr: customer.mrr,
+    firewallInbound: governorResult.firewall_report,
+    firewallOutbound: outboundFirewall,
+    inferenceFailure: anyInferenceDegraded
+      ? {
+          failed: true,
+          reason: degradedReason,
+          httpStatus: degradedHttpStatus,
+          malformedJson: degradedMalformedJson,
+          timedOut: degradedTimedOut,
+        }
+      : undefined,
+    finops: finopsSnapshot,
+    riskFeatures,
+    eventMode: event.mode,
+  });
+
+  const riskAssessment: RiskAssessment = oobDecision.riskAssessment ?? scoreEscalationRisk(riskFeatures);
+
+  await updateEventV3Metadata(db, event.id, {
+    total_cost_usd: finopsSnapshot.spentUsd,
+    budget_usd: finopsSnapshot.budgetUsd,
+    twin_seed: twinSeed,
+    risk_assessment: riskAssessment,
+    twin_analysis: twinAnalysis,
+    mandate_id: subAgentMandate.claims.id,
+  });
+
+  // -------------------------------------------------------------------------
+  // STEP 4: ATOMIC IDEMPOTENT EXECUTION & OPTIONAL STRIPE TEST-MODE COUPON
+  // -------------------------------------------------------------------------
+  const execStartedAt = Date.now();
+  const effectiveOffer = oobDecision.effectiveOffer
+    ? enrichOffer(oobDecision.effectiveOffer, previousOffer, customer.mrr, oobDecision.clamped)
+    : lastCompliantOffer;
 
   const unresolvedRiskEscalation = currentRiskScore > policy.risk_exit_threshold;
-  const mrrThresholdEscalation = customer.mrr >= policy.approval_mrr_threshold;
-  const finalStatus: EventStatus =
-    event.mode === "approval" || unresolvedRiskEscalation || mrrThresholdEscalation
+  const hardDenied = oobDecision.verdict === "DENY";
+  const needsHuman =
+    !hardDenied &&
+    (oobDecision.verdict === "ESCALATE_HUMAN" ||
+      oobDecision.requiresHumanApproval ||
+      unresolvedRiskEscalation);
+
+  let persistedOffer: RescueOfferRecord | null = null;
+  let stripeCouponId: string | null = null;
+
+  if (!hardDenied) {
+    const idempotencyKey = `offer:${event.id}:v3`;
+    if (!needsHuman) {
+      const stripeCoupon = await maybeCreateStripeTestCoupon({
+        stripeTestSecretKey: env.STRIPE_TEST_SECRET_KEY,
+        discountPct: effectiveOffer.discount_pct,
+        creditUsd: effectiveOffer.credit_usd,
+        idempotencyKey: `stripe:${idempotencyKey}`,
+        eventId: event.id,
+      });
+      stripeCouponId = stripeCoupon.couponId;
+    }
+
+    const token = generateSecureToken(customer.company);
+    const candidateRecord: RescueOfferRecord = {
+      id: `offer_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
+      event_id: event.id,
+      token,
+      offer_title: effectiveOffer.offer_title,
+      offer_summary: effectiveOffer.offer_summary,
+      offer_details: effectiveOffer,
+      status: "pending",
+      accepted_at: null,
+      idempotency_key: idempotencyKey,
+      stripe_coupon_id: stripeCouponId,
+      mandate_id: subAgentMandate.claims.id,
+    };
+
+    const store = new D1IdempotencyStore(db);
+    const execResult = await executeIdempotentWithCircuitBreaker({
+      store,
+      runId: `run_${event.id}`,
+      eventId: event.id,
+      idempotencyKey,
+      scope: "rescue_offer_issue",
+      stage: "offer_commit",
+      operation: async () => {
+        const res = await atomicInsertRescueOffer(
+          db,
+          candidateRecord,
+          idempotencyKey,
+          subAgentMandate.claims.id,
+          stripeCouponId
+        );
+        return { resourceId: res.offer.id, value: res.offer };
+      },
+    });
+    persistedOffer = execResult.value ?? candidateRecord;
+  }
+
+  const finalStatus: EventStatus = hardDenied
+    ? "quarantined"
+    : needsHuman
       ? "awaiting_approval"
       : "deployed";
 
   const executionGate: PolicyCheckResult = {
     gate: "execution_gate",
-    passed: true,
-    vetoed: false,
+    passed: !hardDenied,
+    vetoed: hardDenied,
+    verdict: oobDecision.verdict,
+    owasp_tags: oobDecision.owaspTags,
     rules_evaluated: [
-      "OFFER_WITHIN_POLICY_CAPS",
-      "EXECUTION_MODE_GATE",
-      "APPROVAL_THRESHOLD_CHECK",
+      "ED25519_MANDATE_SIGNATURE_AND_ATTENUATION",
+      "FINOPS_BUDGET_CIRCUIT_BREAKER",
+      "OUTBOUND_SECRET_DISCOUNT_PII_GUARD",
+      "GROSS_MARGIN_FLOOR_CHECK",
+      "DUAL_APPROVAL_THRESHOLD_CHECK",
+      "ESCALATE_ONLY_LOGREG_RISK_SCORER",
       "RESIDUAL_RISK_SAFETY_GATE",
     ],
-    rules_triggered: [
-      ...(event.mode === "approval" ? ["EXECUTION_MODE_GATE"] : []),
-      ...(mrrThresholdEscalation ? ["APPROVAL_THRESHOLD_CHECK"] : []),
-      ...(unresolvedRiskEscalation ? ["RESIDUAL_RISK_SAFETY_GATE"] : []),
-    ],
-    violations: [],
-    requires_human_approval: finalStatus === "awaiting_approval",
-    approval_reason: unresolvedRiskEscalation
-      ? `SAFETY ESCALATION: Hostile Twin still rejected after Round ${convergedRound}/${maxRounds} (residual risk ${currentRiskScore}% > ${policy.risk_exit_threshold}% safe exit). Auto-Pilot blocked — escalated for mandatory human review.`
-      : mrrThresholdEscalation && event.mode !== "approval"
-        ? `ENTERPRISE MRR GATE: Account MRR ($${customer.mrr.toLocaleString()}/mo) meets/exceeds $${policy.approval_mrr_threshold.toLocaleString()} Policy Governor threshold — paused for operator sign-off.`
-        : finalStatus === "awaiting_approval"
-          ? `Human-in-the-Loop approval mode active — paused before customer delivery (MRR $${customer.mrr.toLocaleString()}/mo).`
-          : `Auto-Pilot mode active — Twin converged (${currentRiskScore}% <= ${policy.risk_exit_threshold}% safe exit) and MRR ($${customer.mrr.toLocaleString()}) below $${policy.approval_mrr_threshold.toLocaleString()} threshold; deployed live Rescue Micro-Page immediately.`,
+    rules_triggered: oobDecision.reasons,
+    violations: oobDecision.violations,
+    requires_human_approval: needsHuman,
+    requires_dual_approval: oobDecision.requiresDualApproval,
+    approval_reason:
+      oobDecision.reasons.join(" ") ||
+      (unresolvedRiskEscalation
+        ? `Residual churn risk (${currentRiskScore}%) exceeded safe exit threshold (${policy.risk_exit_threshold}%).`
+        : undefined),
   };
 
   await updateChurnEventState(db, event.id, {
@@ -926,25 +1447,70 @@ NON-SYCOPHANCY RULES:
     final_risk_score: currentRiskScore,
   });
 
+  await appendReceipt({
+    step: "out_of_band_governor_and_execution",
+    source: "deterministic",
+    latency_ms: Math.max(1, Date.now() - execStartedAt),
+    cost_usd: 0,
+    verdict: oobDecision.verdict,
+    owasp_tags: oobDecision.owaspTags,
+    payload: {
+      final_status: finalStatus,
+      verdict: oobDecision.verdict,
+      clamped: oobDecision.clamped,
+      requires_human_approval: needsHuman,
+      requires_dual_approval: oobDecision.requiresDualApproval,
+      concession_cost_usd: oobDecision.concessionCostUsd,
+      effective_gross_margin: oobDecision.effectiveGrossMargin,
+      margin_floor_held: oobDecision.marginFloorHeld,
+      risk_probability: riskAssessment.probability,
+      escalated_by_risk_model: oobDecision.escalatedByRiskModel,
+      stripe_coupon_id: stripeCouponId,
+      rescue_offer_token: persistedOffer?.token ?? null,
+      finops: finopsSnapshot,
+      reasons: oobDecision.reasons,
+    },
+  });
+
   const riskDrop = Math.max(0, triage.initial_risk_score - currentRiskScore);
+  const execMessage = hardDenied
+    ? `GOVERNOR DENY (${oobDecision.owaspTags.join(", ")}): ${oobDecision.reasons.join(" ")} Zero offer issued.`
+    : needsHuman
+      ? `ESCALATE_HUMAN -> AWAITING APPROVAL${oobDecision.requiresDualApproval ? " (Dual-Approval 2/2 Required)" : ""}: ${oobDecision.reasons[0] ?? "Human review required."} Staged /rescue/${persistedOffer?.token ?? "pending"} for sign-off.`
+      : `ALLOW -> Rescue Micro-Page deployed live at /rescue/${persistedOffer?.token ?? ""} (Seed ${twinSeed}, p50 net value $${twinAnalysis.selectedCandidate.p50NetValueUsd.toLocaleString()}${stripeCouponId ? `, Stripe coupon ${stripeCouponId}` : ""}).`;
+
   await appendTurn({
     round_number: convergedRound,
     speaker: "executor",
-    reasoning: `Simulation finished in ${convergedRound}/${maxRounds} round(s) with churn risk ${triage.initial_risk_score}% -> ${currentRiskScore}% (-${riskDrop} pts). Protects $${lastCompliantOffer.economics.annual_arr_protected.toLocaleString()} ARR at ${lastCompliantOffer.economics.roi_multiple}x ROI.${unresolvedRiskEscalation ? " Residual risk stayed above safe-exit threshold so Governor forced Human-in-the-Loop safety escalation." : ""}${mrrThresholdEscalation ? ` Account MRR ($${customer.mrr.toLocaleString()}/mo) triggered Enterprise Approval Threshold ($${policy.approval_mrr_threshold.toLocaleString()}/mo).` : ""}`,
-    message: unresolvedRiskEscalation
-      ? `SAFETY ESCALATION -> AWAITING APPROVAL: Hard ${maxRounds}-round budget ended with residual risk ${currentRiskScore}% (above ${policy.risk_exit_threshold}% threshold). Staged /rescue/${token} for operator review — Auto-Pilot refused unapproved send.`
-      : mrrThresholdEscalation && event.mode !== "approval"
-        ? `MRR THRESHOLD GATE -> AWAITING APPROVAL: ${customer.company} ($${customer.mrr.toLocaleString()}/mo) meets/exceeds the $${policy.approval_mrr_threshold.toLocaleString()}/mo Enterprise Review policy cap. Staged /rescue/${token} — click "Approve & Deploy" to release.`
-        : finalStatus === "awaiting_approval"
-          ? `Rescue Micro-Page staged at /rescue/${token}. Paused in AWAITING APPROVAL — click "Approve & Deploy" to release to ${customer.name}.`
-          : `Rescue Micro-Page deployed live at /rescue/${token} via Auto-Pilot. Ready for ${customer.name} to accept and lock in $${customer.mrr.toLocaleString()} MRR.`,
-    offer: lastCompliantOffer,
+    reasoning: `Out-of-Band Governor verdict: ${oobDecision.verdict}. Risk ${triage.initial_risk_score}% -> ${currentRiskScore}% (-${riskDrop} pts). 500-rollout Twin (seed ${twinSeed}) p10/p50/p90: $${twinAnalysis.selectedCandidate.p10NetValueUsd}/$${twinAnalysis.selectedCandidate.p50NetValueUsd}/$${twinAnalysis.selectedCandidate.p90NetValueUsd}. Risk scorer: ${riskAssessment.score100}% (threshold ${Math.round(riskAssessment.threshold * 100)}%). FinOps spent: $${finopsSnapshot.spentUsd.toFixed(5)} / $${finopsSnapshot.budgetUsd.toFixed(4)}.`,
+    message: execMessage,
+    offer: persistedOffer ? effectiveOffer : null,
     policy_check: executionGate,
     rubric: null,
     simulated_risk_score: currentRiskScore,
-    engine_used: "deterministic-policy",
+    engine_used: "deterministic-governor-v3",
+    source: "deterministic",
+    cost_usd: 0,
+    owasp_tags: oobDecision.owaspTags,
+    verdict: oobDecision.verdict,
     latency_ms: Math.max(1, Date.now() - execStartedAt),
   });
+
+  // Best-effort signed outbound lifecycle webhooks
+  const outboundEventType = hardDenied
+    ? "POLICY_VETO"
+    : needsHuman
+      ? "HUMAN_ESCALATION"
+      : "OFFER_DEPLOYED";
+  await dispatchLifecycleEventToWebhooks(db, outboundEventType, event.id, {
+    company: customer.company,
+    mrr: customer.mrr,
+    verdict: oobDecision.verdict,
+    final_status: finalStatus,
+    rescue_url: persistedOffer ? `/rescue/${persistedOffer.token}` : null,
+    concession_cost_usd: oobDecision.concessionCostUsd,
+    owasp_tags: oobDecision.owaspTags,
+  }).catch(() => undefined);
 
   const updatedEvent = (await getEventById(db, event.id)) ?? {
     ...event,
@@ -958,8 +1524,9 @@ NON-SYCOPHANCY RULES:
   await emit({
     type: "status",
     status: finalStatus,
-    message:
-      finalStatus === "awaiting_approval"
+    message: hardDenied
+      ? "Halted fail-closed by Out-of-Band Governor."
+      : finalStatus === "awaiting_approval"
         ? "Awaiting human operator approval."
         : "Rescue Micro-Page deployed live.",
   });
@@ -967,7 +1534,7 @@ NON-SYCOPHANCY RULES:
   await emit({
     type: "complete",
     event: updatedEvent,
-    rescue_offer: rescueOffer,
+    rescue_offer: persistedOffer,
     chain_verification: verification,
   });
 }

@@ -560,6 +560,12 @@ export async function ensureShowcaseSeeded(db: D1Database): Promise<void> {
 
 export async function resetDemoDatabase(db: D1Database): Promise<void> {
   await db.batch([
+    db.prepare("DELETE FROM event_approvals"),
+    db.prepare("DELETE FROM audit_receipts"),
+    db.prepare("DELETE FROM idempotency_keys"),
+    db.prepare("DELETE FROM execution_checkpoints"),
+    db.prepare("DELETE FROM stripe_webhook_events"),
+    db.prepare("DELETE FROM outbound_webhook_deliveries"),
     db.prepare("DELETE FROM rescue_offers"),
     db.prepare("DELETE FROM simulation_turns"),
     db.prepare("DELETE FROM churn_events"),
@@ -819,25 +825,37 @@ export async function approveEventDeployment(
 export async function acceptRescueOfferByToken(
   db: D1Database,
   token: string
-): Promise<{ offer: RescueOfferRecord; event: ChurnEventRecord } | null> {
+): Promise<{ offer: RescueOfferRecord; event: ChurnEventRecord; deduplicated: boolean } | null> {
   const offer = await getRescueOfferByToken(db, token);
   if (!offer) return null;
 
-  const acceptedAt = offer.accepted_at ?? new Date().toISOString();
-  await db.batch([
-    db
-      .prepare("UPDATE rescue_offers SET status = 'accepted', accepted_at = ? WHERE token = ?")
-      .bind(acceptedAt, token),
-    db
+  if (offer.status === "accepted") {
+    const existingEvent = await getEventById(db, offer.event_id);
+    if (!existingEvent) return null;
+    return { offer, event: existingEvent, deduplicated: true };
+  }
+
+  const acceptedAt = new Date().toISOString();
+  const condUpdate = await db
+    .prepare(
+      "UPDATE rescue_offers SET status = 'accepted', accepted_at = ? WHERE token = ? AND status = 'pending'"
+    )
+    .bind(acceptedAt, token)
+    .run();
+
+  const deduplicated = (condUpdate.meta.changes ?? 0) === 0;
+  if (!deduplicated) {
+    await db
       .prepare("UPDATE churn_events SET status = 'recovered' WHERE id = ?")
-      .bind(offer.event_id),
-  ]);
+      .bind(offer.event_id)
+      .run();
+  }
 
   const updatedOffer = await getRescueOfferByToken(db, token);
   const updatedEvent = await getEventById(db, offer.event_id);
   if (!updatedOffer || !updatedEvent) return null;
 
-  return { offer: updatedOffer, event: updatedEvent };
+  return { offer: updatedOffer, event: updatedEvent, deduplicated };
 }
 
 export async function getDashboardSummary(db: D1Database): Promise<{

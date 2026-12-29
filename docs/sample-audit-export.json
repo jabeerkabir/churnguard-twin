@@ -1,0 +1,97 @@
+{
+  "schema_version": "churnguard.apex.audit.v3",
+  "exported_at": "2026-12-28T23:50:21.465Z",
+  "public_key": {
+    "key_id": "ed25519_a7d9b720bf6f4f53",
+    "algorithm": "Ed25519",
+    "key_source": "ephemeral_demo",
+    "spki_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAabkv4t10/5+qP7dfmjlV8CqH7EUVoG/Kc9ND4lYXY1k=\n-----END PUBLIC KEY-----",
+    "jwk": {
+      "key_ops": [
+        "verify"
+      ],
+      "ext": true,
+      "alg": "Ed25519",
+      "crv": "Ed25519",
+      "x": "abkv4t10_5-qP7dfmjlV8CqH7EUVoG_Kc9ND4lYXY1k",
+      "kty": "OKP"
+    },
+    "lifecycle_note": "Ephemeral in-memory demo Ed25519 keypair generated for this Worker isolate (no private keys stored in D1). Configure ED25519_PRIVATE_KEY_JWK via `wrangler secret put` for persistent multi-isolate signing."
+  },
+  "event_id": "evt_eval_sample_001",
+  "receipt_count": 3,
+  "chain_valid": true,
+  "receipts": [
+    {
+      "id": "rcpt_b2969efd9dae",
+      "event_id": "evt_eval_sample_001",
+      "seq": 1,
+      "step": "firewall_6pass_inbound",
+      "source": "deterministic",
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "verdict": "ALLOW",
+      "owasp_tags": [
+        "LLM02"
+      ],
+      "payload": {
+        "injection_score": 0.02,
+        "passes": 6,
+        "pii_masked": 3
+      },
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "payload_hash": "131f262bd53f584932ced969b138074ad5b3145327a1b3343e9c3a2f6a40e74f",
+      "receipt_hash": "e0ac34542fcacf011b7b54bd9a03017335cf20f476cc9569db269b954299151a",
+      "signature_b64": "HW9x8uZTyWwUFvAQENNa5GcT0kPqGqcNfyqoUZTlYhtnUae4/IxMpj6QxPTxHQf5sxMFCFlGiUL/0tm4fVmuDg==",
+      "key_id": "ed25519_a7d9b720bf6f4f53",
+      "created_at": "2026-12-28T23:50:21.456Z"
+    },
+    {
+      "id": "rcpt_76b5eb14a840",
+      "event_id": "evt_eval_sample_001",
+      "seq": 2,
+      "step": "counterfactual_twin_500_rollouts",
+      "source": "deterministic",
+      "latency_ms": 3,
+      "cost_usd": 0,
+      "verdict": "INFO",
+      "owasp_tags": [],
+      "payload": {
+        "p10": 6120,
+        "p50": 14850,
+        "p90": 19400,
+        "rollouts": 500,
+        "seed": 10037
+      },
+      "prev_hash": "e0ac34542fcacf011b7b54bd9a03017335cf20f476cc9569db269b954299151a",
+      "payload_hash": "23c6db9858595b46076c9bb36b51cf38ed44a878547a6240463fac0618ff4a47",
+      "receipt_hash": "b8cba37e44a350189fe22e795ad0626e61552cf8765cba1ab6220dc421f0f45b",
+      "signature_b64": "JNHpuiWwHRPk+wYrj7+X3/QDxMT14OrunuTc5xr7giJkVE0+D88mov/UPamFWafaMJq0pgSo+aq5TGJdSmccDw==",
+      "key_id": "ed25519_a7d9b720bf6f4f53",
+      "created_at": "2026-12-28T23:50:21.458Z"
+    },
+    {
+      "id": "rcpt_abe20e26392d",
+      "event_id": "evt_eval_sample_001",
+      "seq": 3,
+      "step": "out_of_band_governor_and_execution",
+      "source": "deterministic",
+      "latency_ms": 1,
+      "cost_usd": 0,
+      "verdict": "ALLOW",
+      "owasp_tags": [],
+      "payload": {
+        "credit_usd": 150,
+        "discount_pct": 15,
+        "margin_floor_held": true,
+        "unapproved_leaks": 0
+      },
+      "prev_hash": "b8cba37e44a350189fe22e795ad0626e61552cf8765cba1ab6220dc421f0f45b",
+      "payload_hash": "08cfb682b27bb755397d21f5215cb2c7947c4df9643c3ac2e8679d90635c0995",
+      "receipt_hash": "cacf644cb0c39b3293e25a3eabb6f89bb377edf4c66fb400f4b1455becfdf36e",
+      "signature_b64": "3vm/gUFjSTmmIuVUihYgfJa3IU/90PqiLMvdcYv9/XlpsDTvfoRaKMq3VizRlSKm084BVEe5WqjheVKGWvd7Aw==",
+      "key_id": "ed25519_a7d9b720bf6f4f53",
+      "created_at": "2026-12-28T23:50:21.459Z"
+    }
+  ]
+}

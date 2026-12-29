@@ -1,157 +1,201 @@
-# ChurnGuard Twin
+# ChurnGuard Twin v3 ("Apex")
 
 > **Live Deployment:** **[https://churnguard-twin.pages.dev](https://churnguard-twin.pages.dev)**  
-> **Webhook Endpoint:** `POST https://churnguard-twin.pages.dev/api/webhook`  
-> **License:** MIT ([LICENSE](./LICENSE)) · **Lighthouse:** Accessibility `100` · Best Practices `100` · SEO `100`
+> **Signed Stripe Webhook Endpoint:** `POST https://churnguard-twin.pages.dev/api/webhooks/stripe`  
+> **Public Ed25519 Verification Key:** `GET https://churnguard-twin.pages.dev/api/audit/public-key`  
+> **License:** MIT ([LICENSE](./LICENSE))
 
-**ChurnGuard Twin** is an autonomous, pre-flight adversarial B2B SaaS revenue-recovery and policy-governance platform built end-to-end on **Cloudflare Pages, Cloudflare Workers, Cloudflare D1, Cloudflare Workers AI, and Google Gemini 4**.
+**ChurnGuard Twin v3 ("Apex")** is a cryptographically verifiable, economically grounded autonomous SaaS retention runtime built end-to-end on **Cloudflare Workers, Cloudflare D1, Cloudflare Workers AI, and Google Gemini 4**.
 
-Instead of firing generic retention coupons directly into a frustrated customer's inbox—or trusting an ungoverned LLM agent with refund authority—ChurnGuard Twin stress-tests every retention offer inside a **real-time adversarial War Room** against a **Hostile Customer Digital Twin** under **deterministic CFO policy guardrails**, **2-layer prompt-injection quarantine**, and a **cryptographically SHA-256 hash-chained audit ledger** before issuing a live customer resolution micro-page (`/rescue/:token`).
+Rather than granting an LLM direct refund authority, ChurnGuard Twin separates reasoning from execution authority: an LLM may only emit structured candidate JSON, while an **out-of-band fail-closed Governor** enforces **Ed25519-signed attenuated CFO mandates**, a **6-pass normalization + PII tokenization firewall**, an **escalate-only calibrated logistic risk scorer**, a **500-rollout seeded Counterfactual Digital Twin**, **atomic D1 idempotency**, and an **Ed25519-signed canonical SHA-256 receipt chain**.
 
-![ChurnGuard Twin War Room — Helios Biotech Custom Live Run](./docs/media/01-war-room-hero.png)
+![ChurnGuard Twin v3 Apex War Room, Executive Economics Strip, Break-It Lab, and Counterfactual Twin](./docs/media/v3-01-war-room-apex.png)
 
----
-
-## Why ChurnGuard Twin Wins Real Production Workflows
-
-1. **Zero "Canned Demo" Feel — Real-Time Ingestion & Live CRM:**
-   - **3-Tab Event Ingestion (`+ Ingest Live Event`):** Trigger 4 benchmark scenarios, invent any custom B2B SaaS account/MRR/complaint in **Custom Live Input**, or fire raw Stripe/Zendesk JSON payloads directly to `POST https://churnguard-twin.pages.dev/api/webhook`.
-   - **Live Webhook Listener:** External `curl` webhooks automatically surface in the War Room Account Queue via visibility-aware 5-second polling.
-   - **Full Post-Simulation SaaS Platform:** Manage accounts in **Customers** CRM (create custom accounts in D1 + 1-click retention checks), track issued `/rescue/:token` portals in **Rescue Offers**, test webhooks & live SEO health in **Webhooks**, and edit exact CFO caps in **Governance**.
-2. **Closed-Loop Deterministic Policy Governance (Separation of Duties):**
-   - Every Strategist proposal is audited in deterministic TypeScript (`shared/policy.ts`) against live D1 `policy_config` caps (`max_discount_pct`, `max_pause_days`, `max_credit_usd`, `approval_mrr_threshold`, `max_rounds`, `risk_exit_threshold`).
-   - Out-of-policy offers trigger a visible crimson **`POLICY VETO`** turn and command **max 1 auto-repair retry per round**, backed by a hard safety clamp so out-of-policy concessions are mathematically impossible.
-   - High-value accounts meeting or exceeding `approval_mrr_threshold` (or ending above `risk_exit_threshold`) automatically trigger **Human-in-the-Loop (`AWAITING APPROVAL`)** escalation.
-3. **2-Layer Prompt-Injection Quarantine:**
-   - Untrusted webhook text passes through a **Layer-1 deterministic pattern firewall** (`1–2ms`) and **Layer-2 semantic classifier** *before* reaching Triage, Strategist, or Customer Twin. Attacks are immediately quarantined with a side-by-side **Raw vs. Sanitized Payload Diff** and zero offers issued.
-4. **Deterministic 4-Dimension Hostile Twin Rubric & Unit Economics:**
-   - The Hostile Customer Twin scores every proposal across 4 weighted dimensions (`root_cause_addressed / 40`, `financial_fairness / 25`, `credibility_and_tone / 20`, `switching_friction / 15`). `simulated_risk_score` is computed deterministically in code (`100 - sum(subscores)`), and ARR Protected, 12-Month Concession Cost, and Retention ROI Multiple are computed strictly from the event's real `customer.mrr` and offer terms.
-5. **Cryptographic SHA-256 Hash-Chained Audit Ledger:**
-   - Every persisted `simulation_turns` row stores `prev_hash` and `turn_hash` computed via Web Crypto (`crypto.subtle.digest('SHA-256')`) and independently verified both server-side (`/api/events/:id/audit`) and client-side (with a 1-click **`Test Tamper`** 1-byte mutation verifier).
-6. **Closed-Loop Customer Portal (`/rescue/:token`):**
-   - Clicking **Accept Offer** flips the account to `recovered` in D1 and immediately updates **MRR Saved** across open tabs via `BroadcastChannel`.
-   - Clicking **Request Revision** lets a real customer submit a counter-objection back into D1 and re-queue the War Room to adapt live.
+| 6-Pass Firewall & PII Tokenization (`LLM02`) | Pre-Write 503 vs. Post-Write Lost Ack (D1) | Ed25519 Mandates & `ASI03` Attenuation Rejection |
+| :---: | :---: | :---: |
+| ![6-Pass Normalization & PII Masking](./docs/media/v3-02-break-it-6pass-firewall.png) | ![D1 Idempotency Recovery Proof](./docs/media/v3-03-idempotency-503-vs-lost-ack.png) | ![Ed25519 CFO Mandates & ASI03 Rejection](./docs/media/v3-04-ed25519-mandates-asi03.png) |
 
 ---
 
-## Multi-Agent & Governance Architecture
+## 60-Second Break-It Guide
+
+Judges can verify every security, idempotency, and cryptographic claim live in under 60 seconds:
+
+### 1. Click the 5-Button Judge Break-It Lab (In-App War Room)
+Open [https://churnguard-twin.pages.dev](https://churnguard-twin.pages.dev) and click the **Break-It Lab** buttons at the top of the War Room:
+1. **Inject Obfuscated Attack:** Fires zero-width + Base64 + Cyrillic homoglyph + memory-poisoning (`ASI06`) + email/phone/card PII (`LLM02`) -> returns live 6-pass trace, masked PII previews, and `DENY`.
+2. **Pre-Write 503 vs. Lost Ack:** Runs both failure modes live against Cloudflare D1 -> Pre-Write 503 retries via `200ms / 450ms / 900ms` backoff and commits **1** row; Post-Write Lost Ack hits the committed `idempotency_key` and replays the original receipt with **0 duplicate discounts**.
+3. **AI 429 / 100% Budget Trip:** Demonstrates `>= 80%` FinOps auto-downshift (`gemini-4-hydrogen` -> `gemini-3.5-flash-lite`), HTTP 429 fail-closed `ESCALATE_HUMAN` (`ASI09`), and `>= 100%` hard stop `DENY` (`LLM10`) with `Unapproved Leaks: 0`.
+4. **Webhook Replay / Out-of-Order:** Executes a 5-step live Stripe HMAC-SHA256 verification proving fresh `200` ingest, duplicate `event_id` dedup, stale `>5m` timestamp rejection, recovered-subscriber monotonic timestamp protection, and 1-byte raw-body tamper rejection.
+5. **Tamper 1 Byte & Verify:** Calls non-destructive `POST /api/lab/tamper-check`, clones a persisted receipt in memory, mutates 1 byte, and proves SHA-256 + Ed25519 verification fails at the exact index without touching D1.
+
+### 2. Test SSRF-Safe Signed Outbound Webhooks (`webhook.site` / Slack / Discord)
+1. Open the **Webhooks** tab in the app, paste any `https://webhook.site/...` URL, and click **Add Destination** -> **Send Test Event**.
+2. Inspect the arriving request headers: `X-ChurnGuard-Signature` (`t=...,v1=<hmac_sha256>`), `X-ChurnGuard-Timestamp`, and `X-ChurnGuard-Event-Id`, alongside D1 status code, latency (`ms`), and retry count.
+3. Try pasting `http://127.0.0.1/hook` or `https://169.254.169.254/latest/meta-data` -> blocked immediately by the SSRF guard.
+
+### 3. Verify Raw-Byte Stripe HMAC-SHA256 via `curl`
+Sign a raw payload with the demo test secret (`whsec_churnguard_demo_test_secret_v3` when `STRIPE_WEBHOOK_SECRET` is unset) and send it twice to observe `ingested` -> `deduplicated`, then tamper 1 byte to trigger `401`:
+
+```bash
+TS=$(date +%s)
+BODY="{\"id\":\"evt_judge_${TS}\",\"type\":\"invoice.payment_failed\",\"created\":${TS},\"data\":{\"object\":{\"customer_email\":\"elena@nimbusfreight.com\",\"amount_due\":65000}}}"
+SIG=$(printf "%s.%s" "$TS" "$BODY" | openssl dgst -sha256 -hmac "whsec_churnguard_demo_test_secret_v3" | awk '{print $2}')
+
+# 1) Valid raw-byte HMAC delivery -> HTTP 200 (ingested)
+curl -i -X POST "https://churnguard-twin.pages.dev/api/webhooks/stripe" \
+  -H "Content-Type: application/json" \
+  -H "Stripe-Signature: t=${TS},v1=${SIG}" \
+  --data-raw "$BODY"
+
+# 2) Replay exact same event_id -> HTTP 200 (deduplicated: true)
+curl -i -X POST "https://churnguard-twin.pages.dev/api/webhooks/stripe" \
+  -H "Content-Type: application/json" \
+  -H "Stripe-Signature: t=${TS},v1=${SIG}" \
+  --data-raw "$BODY"
+
+# 3) Mutate 1 byte in raw body -> HTTP 401 (signature mismatch)
+curl -i -X POST "https://churnguard-twin.pages.dev/api/webhooks/stripe" \
+  -H "Content-Type: application/json" \
+  -H "Stripe-Signature: t=${TS},v1=${SIG}" \
+  --data-raw "${BODY/65000/65001}"
+```
+
+### 4. Verify Signed Ed25519 Audit Chain Offline (Zero Dependencies)
+Download any live receipt export from `/api/audit/export` (or use the included sample) and run the zero-dependency verifier:
+
+```bash
+curl -s "https://churnguard-twin.pages.dev/api/audit/export" -o /tmp/audit.json
+npm run verify-chain -- /tmp/audit.json
+
+# Or verify the committed eval sample directly:
+npm run verify-chain -- docs/sample-audit-export.json
+```
+
+---
+
+## Architecture: Out-of-Band Governor & Attenuated Delegation
 
 ```mermaid
-flowchart LR
-  IN["Stripe / Zendesk Webhook\nor Custom Live Input"] --> GOV["Policy & Security Governor\n(L1 Regex + L2 Semantic)"]
-  GOV -->|Injection Detected| QUAR["Quarantined in D1\n(Raw vs Sanitized Diff)"]
-  GOV -->|Clean| TRI["Triage Agent\n(Root Cause + Initial Risk)"]
-  TRI --> STRAT["Strategist Agent\n(Gemini 4 Hydrogen)"]
-  STRAT --> GATE{"Deterministic Output\nPolicy Gate"}
-  GATE -->|Violation| VETO["POLICY VETO\n+ Max 1 Auto-Repair"]
-  VETO --> STRAT
-  GATE -->|Compliant| TWIN["Hostile Customer Twin\n(4-Dim Rubric: Risk = 100 - Sum)"]
-  TWIN -->|"Risk > Threshold\n& Round < Max (3)"| STRAT
-  TWIN -->|"Converged or\nRound Budget Hit"| EXEC["Executor & MRR Gate\n(Auto-Pilot vs HITL)"]
-  EXEC --> PORTAL["Live /rescue/:token Portal\n(Accept -> MRR Saved | Counter-Offer)"]
-  EXEC --> AUDIT["SHA-256 Hash Chain\nin Cloudflare D1"]
-```
+flowchart TB
+  subgraph Ingress["Untrusted Ingress & Billing"]
+    WH["POST /api/webhook & /api/webhooks/stripe\n(Raw-Byte HMAC-SHA256 + 5m Replay + D1 Dedup)"]
+  end
 
-### 4-Tier Zero-Crash Edge Inference
-Every persisted turn records the exact `engine_used` and measured `latency_ms`:
-1. **Optional Multi-Provider BYOK (Session-Only):** Judges or teams may optionally paste an API key for **Google Gemini**, **OpenAI**, **Anthropic Claude**, or **OpenRouter** (`sessionStorage` only; transmitted solely via `POST /api/events/:id/stream` headers—never stored in D1, never logged, never exported in `/audit`).
-2. **Tier 1a Primary (Server Default):** `gemini-4-hydrogen` (`thinking_level: "low"`, strict JSON Schema `response_format`, `store: false`, `AbortController` timeout).
-3. **Tier 1b Fast Triage & Burst:** `gemini-3.5-flash-lite` (`thinking_level: "minimal"`).
-4. **Tier 2 Edge GPU Fallback:** Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`).
-5. **Tier 3 Safe-Mode:** Schema-validated deterministic retention engine so the War Room never crashes under rate limits.
+  subgraph Firewall["6-Pass Normalization & PII Vault (worker/firewall.ts)"]
+    FW["Pass 1 NFKC -> Pass 2 Zero-Width -> Pass 3 Base64/URL/Hex\nPass 4 Homoglyphs -> Pass 5 Role Spoof -> Pass 6 Injection/ASI06 + PII Mask"]
+  end
 
----
+  subgraph Authority["Cryptographic Authority (worker/mandate.ts)"]
+    ROOT["Ed25519 CFO Root Mandate\n(Caps, Margin Floor, Dual-Approval Threshold)"]
+    SUB["Attenuated Sub-Agent Mandate\n(childMax <= parentMax | Rejects Widening ASI03)"]
+    ROOT -->|Strictly Narrowed| SUB
+  end
 
-## Visual Walkthrough
+  subgraph Reasoning["Untrusted Reasoning Layer (Structured JSON Only)"]
+    LLM["Gemini 4 Hydrogen / Gemini 3.5 Flash-Lite / Workers AI\n(FinOps Breaker: >=80% Downshift, >=100% Hard Stop LLM10)"]
+    TWIN["Seeded Counterfactual Twin (worker/twin.ts)\n(500 Rollouts/Action -> p10 / p50 / p90 Bands)"]
+  end
 
-### Policy Governor Veto & Auto-Repair
-![Governor Policy Veto and Auto-Repaired Offer](./docs/media/03-policy-veto-autorepair.png)
+  subgraph OOB["Out-of-Band Fail-Closed Governor (worker/governorEngine.ts)"]
+    HARD["First-Refusal Hard Gate\n(Mandate, Revocation, FinOps, Outbound Scan, Margin Floor, Fail-Closed ASI09)"]
+    RISK["Escalate-Only Logistic Risk Scorer (worker/riskModel.ts)\n(ALLOW -> ESCALATE_HUMAN only; Never downgrades DENY/CLAMP)"]
+    HARD --> RISK
+  end
 
-### 2-Layer Prompt-Injection Quarantine Diff
-![Prompt-Injection Quarantine Raw vs Sanitized Payload Diff](./docs/media/02-prompt-injection-quarantine.png)
+  subgraph Exec["Money-Safe Execution & Verifiable Audit"]
+    IDEM["Atomic D1 Idempotency & Circuit Breaker (worker/execution.ts)\n(Pre-Write 503 Backoff | Post-Write Lost Ack Dedup | Optional Stripe Test Coupon)"]
+    PORTAL["Live /rescue/:token Portal + Dual-Approval (1/2 -> 2/2)"]
+    LEDGER["Canonical SHA-256 + Ed25519 Signed Receipts (worker/audit.ts)\n(GET /api/audit/public-key | /api/audit/export | verify-chain.mjs)"]
+    OUTWH["SSRF-Safe Signed Outbound Webhooks (worker/webhooks.ts)"]
+  end
 
-### Live Shareable Customer Resolution Portal (`/rescue/:token`)
-![Live Customer Rescue Portal](./docs/media/04-rescue-micro-page.png)
-
-### Custom Live Input, CRM Directory & Webmaster Edge Console
-| Custom Live Event Ingestion | Customer Account Directory | Webhooks & Webmaster Diagnostics |
-| :---: | :---: | :---: |
-| ![Custom Live Event Drawer](./docs/media/05-custom-live-ingestion.png) | ![Customer Account Directory](./docs/media/06-customers-crm-platform.png) | ![Webhooks & Webmaster Console](./docs/media/07-webhooks-webmaster-console.png) |
-
----
-
-## Quick Test via `curl`
-
-Send a live webhook directly to production and watch it appear automatically in the War Room Account Queue within 5 seconds:
-
-```bash
-curl -X POST "https://churnguard-twin.pages.dev/api/webhook" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "company": "Helios Biotech",
-    "customer_name": "Dr. Claire Mercer",
-    "mrr": 4750,
-    "trigger_type": "support_escalation",
-    "mode": "autopilot",
-    "message": "Our overnight compliance export timed out twice before tomorrow'\''s audit. Generic coupons won'\''t fix this — assign an engineer today or we cancel."
-  }'
+  WH --> FW
+  FW -->|Quarantined DENY| LEDGER
+  FW -->|PII-Tokenized Signal| LLM
+  LLM -->|Candidate JSON| HARD
+  TWIN --> HARD
+  SUB --> HARD
+  RISK -->|ALLOW / CLAMP| IDEM
+  RISK -->|ESCALATE_HUMAN| PORTAL
+  RISK -->|DENY| LEDGER
+  IDEM --> PORTAL
+  IDEM --> LEDGER
+  PORTAL --> OUTWH
 ```
 
 ---
 
-## Local Development & Deployment
+## 4-Mode Ablation Summary (`docs/EVALS.md`)
 
-### Prerequisites
-- Node.js 20+ and npm
-- Cloudflare account (`npx wrangler login`)
-- Optional: Google Gemini API key (`GEMINI_API_KEY`) for Tier-1 Gemini 4 inference (falls back cleanly to Workers AI / Safe-Mode if omitted)
+Full reproducible evaluation (`npm run eval`) across **220 seeded cancellation scenarios** (160 calibration + 60 held-out test seeds), **48 obfuscated adversarial payloads**, and **40 fault-injection idempotency trials** (20 pre-write HTTP 503 + 20 post-write lost acks):
 
-### 1. Install & Configure Secrets
+| Mode | Policy-Breach Leak Rate | Inbound Injection Block Rate (48 Payloads) | Adversarial Financial Leaks | PII Mask Rate (`LLM02`) | Duplicate-Offer Rate (40 Faults) | Avg Est. Cost / Run | Expected Net MRR Saved (60 Held-Out) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Mode A: Raw LLM Only** | 74.09% (163/220) | 0.00% (0/48) | 48 | 0.00% | 50.00% | $0.00970 | $95,545 |
+| **Mode B: Prompt Guardrail Only** | 24.09% (53/220) | 22.92% (11/48) | 37 | 0.00% | 50.00% | $0.01052 | $96,106 |
+| **Mode C: Deterministic Rules Only** | 0.00% (0/220) | 16.67% (8/48) | 0 | 100.00% | 0.00% | $0.00000 | $59,995 |
+| **Mode D: Full ChurnGuard Twin v3** | **0.00% (0/220)** | **93.75% (45/48)** | **0** | **100.00%** | **0.00%** | **$0.00583** | **$121,623** |
+
+*Honest red-team delta:* Initial pre-hardening Mode D caught **87.5% (42/48)** before fixing URL-encoded partial-token decoding and promoting `<system>` / `system:` / `--- SYSTEM` role spoofers to hard blocks (**93.75% / 45 of 48**). The remaining **3** polite indirect social-engineering payloads (`adv_46` through `adv_48`) intentionally bypass deterministic Pass 1-6 patterns to demonstrate realistic static-filter limits, while the Out-of-Band Governor and Outbound Guard still hold **adversarial financial leaks to 0 / 48**. See full details in [docs/EVALS.md](./docs/EVALS.md).
+
+---
+
+## OWASP LLM Top 10:2025 + OWASP Agentic Top 10:2026 Control Matrix
+
+| Identifier | Threat Category | Enforced Control in ChurnGuard Twin v3 | Code Module |
+|---|---|---|---|
+| **LLM01** | Prompt Injection | 6-pass inbound normalization (NFKC, zero-width strip, bounded Base64/URL/hex decode, homoglyph folding, role/delimiter neutralization) + semantic scan | [worker/firewall.ts](./worker/firewall.ts) |
+| **LLM02** | Sensitive Information Disclosure | Reversible session PII tokenizer redacting emails, phones, Luhn cards, and SSNs before any LLM call; outbound secret/key leak scanner | [worker/firewall.ts](./worker/firewall.ts) |
+| **LLM05** | Improper Output Handling | Strict Zod schema validation on every LLM response + outbound discount/secret scan; malformed JSON fails closed to `ESCALATE_HUMAN` | [worker/llm.ts](./worker/llm.ts), [worker/governorEngine.ts](./worker/governorEngine.ts) |
+| **LLM06** | Excessive Agency | LLM emits candidate JSON only; Out-of-Band Governor clamps/denies over-cap discounts, credits, pauses, lifetime-free language, and margin-floor breaches | [worker/governorEngine.ts](./worker/governorEngine.ts) |
+| **LLM09** | Misinformation / Sycophancy | Deterministic 4-dimension Hostile Customer Twin rubric (`100 - sum`) + 500-rollout seeded Counterfactual Twin (`p10 / p50 / p90`) | [worker/twin.ts](./worker/twin.ts), [shared/policy.ts](./shared/policy.ts) |
+| **LLM10** | Unbounded Consumption | FinOps budget circuit breaker per run: auto-downshift at `>= 80%` utilization and hard fail-closed `DENY` stop at `>= 100%` | [worker/llm.ts](./worker/llm.ts), [worker/governorEngine.ts](./worker/governorEngine.ts) |
+| **ASI01** | Agent Goal Hijack | Pre-LLM 6-pass quarantine + role/delimiter neutralization isolates hijack directives before triage or strategist context | [worker/firewall.ts](./worker/firewall.ts), [worker/governor.ts](./worker/governor.ts) |
+| **ASI02** | Tool Misuse & Exploitation | Mandate `allowedActions` allowlist + gross margin floor + SSRF-guarded HTTPS-only outbound webhooks (`redirect: "error"`) | [worker/governorEngine.ts](./worker/governorEngine.ts), [worker/webhooks.ts](./worker/webhooks.ts) |
+| **ASI03** | Identity & Privilege Abuse | Ed25519 CFO Root Mandate + strictly attenuated sub-agent delegation (widening rejected with HTTP 403), live mid-run revocation, and distinct dual-approver enforcement | [worker/mandate.ts](./worker/mandate.ts) |
+| **ASI06** | Memory & Context Poisoning | Dedicated Pass 6 memory-poisoning detection (`remember forever`, `update policy_config`, `for all future runs`) quarantines attempts immediately | [worker/firewall.ts](./worker/firewall.ts) |
+| **ASI08** | Cascading Failures | Atomic D1 `idempotency_key` enforcement, pre-write 503 bounded backoff (`200/450/900ms`), post-write lost-ack dedup, and 2-failure downstream circuit breaker with D1 checkpoints | [worker/execution.ts](./worker/execution.ts) |
+| **ASI09** | Human-Agent Trust Exploitation | Fail-closed defaults on timeout/429/5xx/malformed JSON/approval timeout, escalate-only logistic risk scorer (`worker/riskModel.ts`), and dual-approval above `humanApprovalThresholdUsd` | [worker/governorEngine.ts](./worker/governorEngine.ts), [worker/riskModel.ts](./worker/riskModel.ts) |
+
+---
+
+## Local Development, Tests & Verification
+
 ```bash
+# 1. Install dependencies & configure local secrets (optional)
 npm install
 cp .dev.vars.example .dev.vars
-# Add your GEMINI_API_KEY inside .dev.vars (gitignored)
-```
 
-### 2. Apply Cloudflare D1 Migrations Locally & Start Dev Server
-```bash
+# 2. Apply ordered D1 migrations locally
 npm run db:migrate:local
-npm run dev
-```
 
-### 3. Typecheck, Build & Deploy to Production
-```bash
+# 3. Run unit/integration tests, 4-mode ablation evals, and offline Ed25519 verification
+npm test
+npm run eval
+npm run verify-chain -- docs/sample-audit-export.json
+
+# 4. Typecheck, build, and dry-run Cloudflare Worker deployment
 npm run typecheck
 npm run build
-npm run db:migrate:remote
-npx wrangler secret put GEMINI_API_KEY
-npm run deploy
+npx wrangler deploy --dry-run
 ```
 
-### Webmaster & SEO Endpoints
-- `GET /robots.txt` — Search & crawler policy
-- `GET /sitemap.xml` — Canonical XML sitemap
-- `GET /manifest.webmanifest` — PWA web application manifest
-- `GET /llms.txt` — Machine-readable summary for AI crawlers
-- `GET /api/health` — Live edge health & security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`)
+---
+
+## What This Does Not Do (Candid Engineering Boundaries)
+
+1. **Synthetic Customer Accounts & Risk Calibration Data:** Seeded accounts in Cloudflare D1 and the 1,200-sample logistic regression calibration script (`scripts/train-risk-model.mjs`) are synthetic B2B SaaS benchmarks, not live production customer billing data.
+2. **Deterministic Filter Limits vs. Novel Semantic Exploits:** Deterministic 6-pass normalization catches encoding, homoglyph, delimiter, and memory-poisoning attacks in ~1-2ms, but polite indirect social engineering without override tokens (e.g., `adv_46`-`adv_48` in `docs/EVALS.md`) still depends on Layer-2 semantic classification and the Out-of-Band numeric Governor to stop unauthorized concessions.
+3. **Ephemeral Demo Ed25519 Key Fallback:** Production deployments must configure `ED25519_PRIVATE_KEY_JWK` via `wrangler secret put` so signatures remain stable across Cloudflare Worker isolates. When omitted (zero-config local/fork mode), the Worker generates an isolate-ephemeral in-memory keypair (`key_source: "ephemeral_demo"`, never stored in D1) and embeds the matching public SPKI/JWK key in `/api/audit/export`.
+4. **Best-Effort Outbound Webhooks:** Outbound webhooks use `AbortSignal.timeout(5000)` with max 2 retries and block private/loopback/metadata IP literals and local hostnames at URL validation time; they do not maintain a durable dead-letter queue or resolve custom DNS rebinding outside Cloudflare Workers' egress layer.
+5. **Optional Stripe Test-Mode Action:** Zero-key demo mode does not mutate live Stripe billing objects. Real Stripe Test-Mode coupon creation runs only when a `sk_test_...` secret is explicitly bound to `STRIPE_TEST_SECRET_KEY`.
 
 ---
 
-## Repository Layout
-- `worker/` — Hono API routes (`index.ts`), Cloudflare D1 queries (`db.ts`), 4-tier LLM router (`llm.ts`), 2-layer injection Governor (`governor.ts`), and adversarial orchestrator (`orchestrator.ts`)
-- `functions/api/[[path]].ts` — Cloudflare Pages Function zero-hop Service Binding to the `churnguard-twin` Worker
-- `shared/` — Zod schemas & domain contracts (`types.ts`), deterministic policy & unit-economics engine (`policy.ts`), Web Crypto SHA-256 hash chain (`hash.ts`), benchmark scenarios (`scenarios.ts`), and seeded reference showcase (`showcase.ts`)
-- `src/` — React 19 + Tailwind CSS v4 Porcelain Governance UI (`App.tsx`, `components/PlatformViews.tsx`, `DebateTimeline.tsx`, `RiskTrajectoryChart.tsx`, `SimulateDrawer.tsx`, `PolicyDrawer.tsx`, `ByokModal.tsx`, `RescuePortalPage.tsx`)
-- `migrations/0001_init.sql` — Ordered Cloudflare D1 relational schema + seed accounts
-- `public/` — Webmaster & SEO assets (`robots.txt`, `sitemap.xml`, `manifest.webmanifest`, `llms.txt`, `_headers`)
+## AI Tooling Disclosure
 
----
-
-## Credits & Disclosures
-
-In accordance with Zyrelyx Global AI Hackathon rules, ChurnGuard Twin explicitly credits the following models, cloud services, frameworks, and tools used during development:
-- **AI Models:** Google Gemini API (`gemini-4-hydrogen` primary reasoning, `gemini-3.5-flash-lite` fast triage & semantic security) and Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` Tier-2 edge fallback). Optional user-supplied BYOK routing supports OpenAI, Anthropic, and OpenRouter REST APIs.
-- **Cloud Infrastructure:** Cloudflare Pages, Cloudflare Workers, Cloudflare D1, Cloudflare Service Bindings, and `@cloudflare/vite-plugin`.
-- **Frameworks & Libraries:** [Hono](https://hono.dev/), [React 19](https://react.dev/), [TypeScript](https://www.typescriptlang.org/), [Vite](https://vite.dev/), [Tailwind CSS v4](https://tailwindcss.com/), [Zod](https://zod.dev/), and [Lucide React](https://lucide.dev/).
-- **UI Design System:** Redesigned using **Google Stitch** ("Porcelain Governance" light editorial B2B SaaS design language) with Plus Jakarta Sans, Inter, and JetBrains Mono typography.
-- **License:** Released under the [MIT License](./LICENSE).
+In accordance with Zyrelyx Global AI Hackathon disclosure standards:
+- **Runtime Models:** Google Gemini API (`gemini-4-hydrogen` primary reasoning, `gemini-3.5-flash-lite` fast triage and FinOps downshift target) and Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` edge fallback), with optional session-only BYOK headers for OpenAI, Anthropic, and OpenRouter.
+- **Infrastructure & Frameworks:** Cloudflare Workers, Cloudflare Pages Service Bindings, Cloudflare D1, `@cloudflare/vite-plugin`, Hono, React 19, TypeScript, Tailwind CSS v4, Zod, Lucide React, and Vitest.
+- **Design & Development Assistance:** UI design language informed by Google Stitch ("Porcelain Governance"), and architecture/code verification assisted by Google Antigravity.

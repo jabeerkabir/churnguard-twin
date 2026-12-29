@@ -1,4 +1,15 @@
 import { z } from "zod";
+import type {
+  CounterfactualTwinResult,
+  EventApprovalRecord,
+  ExecutiveEconomicsKPIs,
+  FinOpsBudgetSnapshot,
+  GovernorVerdict,
+  OwaspTag,
+  RiskAssessment,
+  SignedAuditReceipt,
+  TraceSource,
+} from "./v3Types";
 
 export const EventModeSchema = z.enum(["autopilot", "approval"]);
 export type EventMode = z.infer<typeof EventModeSchema>;
@@ -108,6 +119,8 @@ export interface PolicyCheckResult {
   gate: "input_security" | "output_policy" | "execution_gate";
   passed: boolean;
   vetoed: boolean;
+  verdict?: GovernorVerdict;
+  owasp_tags?: OwaspTag[];
   auto_repaired?: boolean;
   rules_evaluated: string[];
   rules_triggered: string[];
@@ -125,6 +138,7 @@ export interface PolicyCheckResult {
   };
   sanitized_excerpt?: string;
   requires_human_approval?: boolean;
+  requires_dual_approval?: boolean;
   approval_reason?: string;
 }
 
@@ -174,6 +188,12 @@ export interface ChurnEventRecord {
   final_risk_score: number | null;
   status: EventStatus;
   created_at: string;
+  total_cost_usd?: number;
+  budget_usd?: number;
+  twin_seed?: number | null;
+  risk_assessment?: RiskAssessment | null;
+  twin_analysis?: CounterfactualTwinResult | null;
+  mandate_id?: string | null;
 }
 
 export interface SimulationTurnRecord {
@@ -192,6 +212,10 @@ export interface SimulationTurnRecord {
   prev_hash: string;
   turn_hash: string;
   created_at: string;
+  source?: TraceSource;
+  cost_usd?: number;
+  owasp_tags?: OwaspTag[];
+  verdict?: GovernorVerdict | "INFO";
 }
 
 export interface RescueOfferRecord {
@@ -203,6 +227,9 @@ export interface RescueOfferRecord {
   offer_details: EnrichedOffer;
   status: "pending" | "accepted";
   accepted_at: string | null;
+  idempotency_key?: string | null;
+  stripe_coupon_id?: string | null;
+  mandate_id?: string | null;
 }
 
 export interface DashboardEventSummary extends ChurnEventRecord {
@@ -223,6 +250,7 @@ export interface DashboardKPIs {
 
 export interface DashboardResponse {
   kpis: DashboardKPIs;
+  executive_economics?: ExecutiveEconomicsKPIs;
   policy: PolicyConfig;
   events: DashboardEventSummary[];
   server_has_gemini_key: boolean;
@@ -236,6 +264,9 @@ export interface EventDetailResponse {
   rescue_offer: RescueOfferRecord | null;
   policy: PolicyConfig;
   chain_verification: ChainVerificationResult;
+  receipts?: SignedAuditReceipt[];
+  approvals?: EventApprovalRecord[];
+  finops?: FinOpsBudgetSnapshot;
 }
 
 export interface ChainVerificationResult {

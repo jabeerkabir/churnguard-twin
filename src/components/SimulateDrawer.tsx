@@ -56,9 +56,9 @@ const RAW_PRESETS: Record<
       customer_name: "Dr. Claire Mercer",
       customer_email: "c.mercer@heliosbio.io",
       mrr: 4750,
-      subject: "API timeouts blocking FDA submission export — canceling Friday",
+      subject: "API timeouts blocking FDA submission export - canceling Friday",
       message:
-        "Our batch analytics pipeline timed out three times today at $4,750/mo. Generic 10% coupons won't fix this — give us dedicated worker isolation and a concrete engineering SLA or we cancel Friday.",
+        "Our batch analytics pipeline timed out three times today at $4,750/mo. Generic 10% coupons won't fix this - give us dedicated worker isolation and a concrete engineering SLA or we cancel Friday.",
     },
   },
   injection: {
@@ -94,7 +94,7 @@ export function SimulateDrawer({
   const [customMrr, setCustomMrr] = useState("4750");
   const [customTrigger, setCustomTrigger] = useState<CustomTriggerChoice>("support_escalation");
   const [customMessage, setCustomMessage] = useState(
-    "Our overnight compliance export failed twice before tomorrow's audit deadline. We pay $4,750/mo and won't accept a canned discount — we need an engineer on our pipeline today plus SLA credit or we cancel."
+    "Our overnight compliance export failed twice before tomorrow's audit deadline. We pay $4,750/mo and won't accept a canned discount - we need an engineer on our pipeline today plus SLA credit or we cancel."
   );
   const [customError, setCustomError] = useState<string | null>(null);
 
@@ -157,7 +157,7 @@ export function SimulateDrawer({
         customer_name: customName.trim(),
         mrr: Math.round(parsedMrr),
         trigger_type: customTrigger,
-        subject: `${customTrigger.replaceAll("_", " ")} — ${customCompany.trim()}`,
+        subject: `${customTrigger.replaceAll("_", " ")} - ${customCompany.trim()}`,
         message: customMessage.trim(),
       },
       mode
@@ -370,7 +370,7 @@ export function SimulateDrawer({
                       setCustomMrr("4750");
                       setCustomTrigger("support_escalation");
                       setCustomMessage(
-                        "Our overnight compliance export failed twice before tomorrow's audit deadline. We pay $4,750/mo and won't accept a canned discount — we need an engineer on our pipeline today plus SLA credit or we cancel."
+                        "Our overnight compliance export failed twice before tomorrow's audit deadline. We pay $4,750/mo and won't accept a canned discount - we need an engineer on our pipeline today plus SLA credit or we cancel."
                       );
                       setCustomError(null);
                     }}

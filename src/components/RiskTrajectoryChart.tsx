@@ -72,7 +72,7 @@ export function RiskTrajectoryChart({
 
   return (
     <div className="space-y-3.5">
-      {/* Editorial Risk Trajectory Card — Stitch Porcelain Governance */}
+      {/* Editorial Risk Trajectory Card - Stitch Porcelain Governance */}
       <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#475569]">
@@ -212,7 +212,7 @@ export function RiskTrajectoryChart({
         </div>
       </div>
 
-      {/* 4-Bar Rubric Breakdown Card — Stitch Porcelain Governance */}
+      {/* 4-Bar Rubric Breakdown Card - Stitch Porcelain Governance */}
       {latestRubric && (
         <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between mb-3">

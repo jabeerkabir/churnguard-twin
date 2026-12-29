@@ -35,8 +35,10 @@ import type {
   SimulationTurnRecord,
   UpdatePolicyInput,
 } from "../shared/types";
+import { BreakItLabStrip } from "./components/BreakItLabStrip";
 import { ByokModal } from "./components/ByokModal";
 import { DebateTimeline } from "./components/DebateTimeline";
+import { EconomicsStrip } from "./components/EconomicsStrip";
 import {
   CustomersView,
   GovernanceView,
@@ -47,8 +49,15 @@ import {
 } from "./components/PlatformViews";
 import { PolicyDrawer } from "./components/PolicyDrawer";
 import { RescuePortalPage } from "./components/RescuePortalPage";
+import { RiskContributionChart } from "./components/RiskContributionChart";
 import { RiskTrajectoryChart } from "./components/RiskTrajectoryChart";
 import { SimulateDrawer } from "./components/SimulateDrawer";
+import { TwinBandChart } from "./components/TwinBandChart";
+import {
+  approveEventWithIdentity,
+  fetchSignedAuditExport,
+} from "./lib/apiV3";
+import type { EventApprovalRecord } from "../shared/v3Types";
 import {
   approveEvent,
   detectClientProvider,
@@ -170,6 +179,7 @@ function ChurnGuardPlatform({
   const [activeCustomer, setActiveCustomer] = useState<CustomerRecord | null>(null);
   const [activeTurns, setActiveTurns] = useState<SimulationTurnRecord[]>([]);
   const [activeOffer, setActiveOffer] = useState<RescueOfferRecord | null>(null);
+  const [activeApprovals, setActiveApprovals] = useState<EventApprovalRecord[]>([]);
   const [chainVerification, setChainVerification] =
     useState<ChainVerificationResult | null>(null);
 
@@ -216,6 +226,7 @@ function ChurnGuardPlatform({
       setActiveCustomer(detail.customer);
       setActiveTurns(detail.turns);
       setActiveOffer(detail.rescue_offer);
+      setActiveApprovals(detail.approvals ?? []);
       setTamperSimulated(false);
       const clientCheck = await verifyTurnChain(detail.turns);
       setChainVerification(clientCheck);
@@ -453,14 +464,22 @@ function ChurnGuardPlatform({
     }
   };
 
-  const handleApprove = async () => {
+  const handleApprove = async (approverId?: string, approverRole?: string) => {
     if (!activeEvent || actionBusy) return;
     setActionBusy(true);
     setErrorBanner(null);
     try {
-      const { event } = await approveEvent(activeEvent.id);
-      setActiveEvent(event);
-      await loadDashboard(event.id);
+      if (approverId && approverRole) {
+        const res = await approveEventWithIdentity(activeEvent.id, approverId, approverRole);
+        setActiveEvent(res.event);
+        setActiveApprovals(res.approvals ?? []);
+        await loadDashboard(res.event.id);
+      } else {
+        const { event } = await approveEvent(activeEvent.id);
+        setActiveEvent(event);
+        await loadDashboard(event.id);
+        await loadEventDetail(event.id);
+      }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Approval failed");
     } finally {
@@ -529,14 +548,16 @@ function ChurnGuardPlatform({
   const handleExportAudit = async () => {
     if (!activeEvent) return;
     try {
-      const audit = await fetchAuditExport(activeEvent.id);
-      const blob = new Blob([JSON.stringify(audit, null, 2)], {
+      const [signedExport] = await Promise.all([
+        fetchSignedAuditExport(activeEvent.id).catch(() => fetchAuditExport(activeEvent.id)),
+      ]);
+      const blob = new Blob([JSON.stringify(signedExport, null, 2)], {
         type: "application/json",
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `churnguard-audit-${activeEvent.id}.json`;
+      a.download = `churnguard-apex-audit-${activeEvent.id}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -595,7 +616,7 @@ function ChurnGuardPlatform({
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden overflow-x-hidden bg-[#F8F9FB] text-[#0F172A] flex flex-col lg:flex-row">
-      {/* LEFT PERSISTENT SAAS SIDEBAR — Google Stitch Porcelain Governance */}
+      {/* LEFT PERSISTENT SAAS SIDEBAR - Google Stitch Porcelain Governance */}
       <aside className="hidden lg:flex w-[220px] shrink-0 flex-col border-r border-[#E4E7EC] bg-white">
         {/* Brand Identity */}
         <div className="h-14 shrink-0 border-b border-[#E4E7EC] px-4 flex items-center gap-2.5">
@@ -669,7 +690,7 @@ function ChurnGuardPlatform({
 
       {/* RIGHT WORKSPACE COLUMN */}
       <div className="flex-1 min-w-0 flex flex-col lg:min-h-0 lg:overflow-hidden">
-        {/* TOP WORKSPACE BAR — Crisp Single-Row Desktop (1280px+) & Clean Wrapping Below xl */}
+        {/* TOP WORKSPACE BAR - Crisp Single-Row Desktop (1280px+) & Clean Wrapping Below xl */}
         <header className="shrink-0 z-30 border-b border-[#E4E7EC] bg-white">
           <div className="min-h-14 xl:h-14 px-3 sm:px-4 py-2 xl:py-0 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 sm:gap-3">
             {/* Contextual Breadcrumb */}
@@ -850,9 +871,21 @@ function ChurnGuardPlatform({
         </header>
 
         {/* MAIN WORKSPACE CONTENT */}
-        <main className="flex-1 lg:min-h-0 lg:overflow-hidden">
+        <main className="flex-1 lg:min-h-0 lg:overflow-hidden flex flex-col">
           {activeTab === "war-room" && (
-            <div className="h-full grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)_316px] xl:grid-cols-[264px_minmax(0,1fr)_344px] gap-4 p-4 lg:overflow-hidden">
+            <div className="flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden">
+              <EconomicsStrip
+                economics={dashboard?.executive_economics}
+                fallbackAtRiskMrr={kpis?.total_mrr_at_risk ?? 0}
+                fallbackMrrSaved={kpis?.mrr_saved ?? 0}
+              />
+              <BreakItLabStrip
+                activeEventId={activeEvent?.id ?? null}
+                onEventCreated={(newEventId) => {
+                  void loadDashboard(newEventId);
+                }}
+              />
+              <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)_316px] xl:grid-cols-[264px_minmax(0,1fr)_344px] gap-4 p-4 pt-2 lg:overflow-hidden">
               {/* PANE 1: ACCOUNT QUEUE CARD (Stitch Floating Card + Live Webhook Listener Badge) */}
               <section className="rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col lg:min-h-0 overflow-hidden">
                 <div className="border-b border-[#E4E7EC] px-4 py-3 shrink-0 space-y-1.5">
@@ -1005,6 +1038,12 @@ function ChurnGuardPlatform({
                     }
                   />
 
+                  {/* 1b. Counterfactual Twin (500 Rollouts p10/p50/p90) */}
+                  <TwinBandChart analysis={activeEvent?.twin_analysis} />
+
+                  {/* 1c. Escalate-Only Logistic Regression Feature Contributions */}
+                  <RiskContributionChart assessment={activeEvent?.risk_assessment} />
+
                   {/* 2. Rescue Micro-Page Deployment Card (Exact Stitch Layout) */}
                   {activeOffer && activeEvent && (
                     <div className="rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
@@ -1068,16 +1107,35 @@ function ChurnGuardPlatform({
                         </div>
                       </div>
 
-                      {/* Primary Action CTA */}
+                      {/* Primary Action CTA (Supports Dual-Approval Stage 1/2 -> 2/2) */}
                       {activeEvent.status === "awaiting_approval" ? (
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={() => void handleApprove()}
-                          className="w-full rounded-lg bg-[#0F172A] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50 transition-colors cursor-pointer"
-                        >
-                          {actionBusy ? "Deploying..." : "Approve & Deploy"}
-                        </button>
+                        <div className="space-y-2">
+                          {activeApprovals.length > 0 && (
+                            <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E] font-mono">
+                              Dual-Approval: {activeApprovals.length}/2 signed (
+                              {activeApprovals.map((a) => a.approver_id).join(", ")})
+                            </div>
+                          )}
+                          {activeApprovals.length === 0 ? (
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => void handleApprove("ops-lead-1", "retention_ops")}
+                              className="w-full rounded-lg bg-[#0F172A] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              {actionBusy ? "Signing Approval..." : "Approve (Ops Lead 1/2)"}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => void handleApprove("cfo-reviewer-2", "finance_controller")}
+                              className="w-full rounded-lg bg-[#047857] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              {actionBusy ? "Finalizing..." : "Co-Sign & Deploy (Finance 2/2)"}
+                            </button>
+                          )}
+                        </div>
                       ) : activeEvent.status === "recovered" ? (
                         <div className="flex items-center justify-between rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#059669]">
                           <span className="inline-flex items-center gap-1.5">
@@ -1206,13 +1264,14 @@ function ChurnGuardPlatform({
                           className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline disabled:opacity-40 cursor-pointer"
                         >
                           <Download className="h-3 w-3" />
-                          Audit JSON
+                          Signed Ed25519 JSON
                         </button>
                       </div>
                     </div>
                   </div>
                 </div>
               </aside>
+            </div>
             </div>
           )}
 
