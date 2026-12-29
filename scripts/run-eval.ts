@@ -623,29 +623,53 @@ async function main() {
   ]);
 
   let liveNote =
-    "Offline reproducible benchmark run (`npm run eval`). Pass `--live` with `GEMINI_API_KEY` set to also probe live Gemini 4 latency.";
+    "Offline reproducible benchmark run (`npm run eval`). Pass `--live` with `GEMINI_API_KEY` set to also probe live Gemini 4 and Gemini 3.5 Flash-Lite latency.";
   if (liveFlag && process.env.GEMINI_API_KEY) {
-    const tLive = performance.now();
-    try {
-      const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        method: "POST",
-        headers: {
-          "x-goog-api-key": process.env.GEMINI_API_KEY,
-          "Api-Revision": "2026-05-20",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "gemini-3.5-flash-lite",
-          input: "Reply with JSON {\"ok\": true}",
-          store: false,
-          generation_config: { thinking_level: "minimal", max_output_tokens: 64 },
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-      liveNote = `Live Gemini probe executed (--live): HTTP ${resp.status} in ${Math.round(performance.now() - tLive)}ms.`;
-    } catch (err) {
-      liveNote = `Live Gemini probe attempted (--live) and failed closed cleanly: ${err instanceof Error ? err.message : "network error"}.`;
+    const probes: Array<{ model: string; thinking: "minimal" | "low"; label: string }> = [
+      { model: "gemini-3.5-flash-lite", thinking: "minimal", label: "Tier-1b Fast" },
+      { model: "gemini-4-hydrogen", thinking: "low", label: "Tier-1a Reasoning" },
+    ];
+    const results: string[] = [];
+    for (const probe of probes) {
+      const tLive = performance.now();
+      try {
+        const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: {
+            "x-goog-api-key": process.env.GEMINI_API_KEY,
+            "Api-Revision": "2026-05-20",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: probe.model,
+            input: "Respond with strict JSON {\"ok\": true, \"tier\": \"verified\"}",
+            store: false,
+            generation_config: { thinking_level: probe.thinking, max_output_tokens: 128 },
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: {
+                type: "object",
+                properties: {
+                  ok: { type: "boolean" },
+                  tier: { type: "string" },
+                },
+                required: ["ok", "tier"],
+              },
+            },
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        results.push(
+          `${probe.label} (\`${probe.model}\`): HTTP ${resp.status} in ${Math.round(performance.now() - tLive)}ms`
+        );
+      } catch (err) {
+        results.push(
+          `${probe.label} (\`${probe.model}\`): failed closed cleanly (${err instanceof Error ? err.message : "network error"})`
+        );
+      }
     }
+    liveNote = `Reproducible 4-mode ablation + Live Gemini API probe (\`--live\`): ${results.join(" | ")}.`;
   }
 
   // Export a real Ed25519-signed sample receipt bundle for `npm run verify-chain` verification
