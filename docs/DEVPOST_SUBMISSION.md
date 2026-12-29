@@ -1,110 +1,217 @@
-# ChurnGuard Twin v3 ("Apex") - Zyrelyx Global AI Hackathon Devpost Kit
+# ChurnGuard Twin v3 ("Apex") - Complete Devpost Submission & Demo Recording Playbook
 
-> Ready to copy-paste into Devpost before **December 31, 2026**. All metrics match verified outputs in `docs/EVALS.md`, `tests/apex-v3.test.ts`, and live `https://churnguard-twin.pages.dev`.
-
----
-
-## 1. Devpost Header Fields
-
-- **Project Name:** `ChurnGuard Twin v3 ("Apex")`
-- **Elevator Pitch / Tagline (under 140 chars):**
-  `Cryptographically governed, margin-safe autonomous SaaS retention runtime where LLMs propose offers and an out-of-band Governor disposes.`
-- **Live URL:** `https://churnguard-twin.pages.dev`
-- **Public Health & Key Fingerprint:** `https://churnguard-twin.pages.dev/api/health`
-- **Public Ed25519 Key:** `https://churnguard-twin.pages.dev/api/audit/public-key`
-- **Live Customer Rescue Portal Sample:** `https://churnguard-twin.pages.dev/rescue/kestrel-sla-rescue-8841`
-- **GitHub Repository:** `https://github.com/jabeerkabir/churnguard-twin`
-- **Built With:** `cloudflare-workers`, `cloudflare-d1`, `cloudflare-workers-ai`, `cloudflare-pages`, `google-gemini`, `typescript`, `hono`, `react`, `tailwindcss`, `zod`, `web-crypto-api`, `ed25519`, `stripe-webhooks`, `vitest`
+> Ready to copy-paste straight into **Devpost** for the **Zyrelyx Global AI Hackathon** (deadline: December 31, 2026).  
+> Every metric matches verified outputs in `docs/EVALS.md`, `tests/apex-v3.test.ts` (18/18 tests, 4,000 fuzz trials), live `https://churnguard-twin.pages.dev`, and green GitHub Actions CI.
 
 ---
 
-## 2. Devpost Story (Copy-Paste Ready)
+## 1. Devpost Gallery Pictures (Upload in This Exact Order)
 
-### Inspiration
-Most B2B SaaS teams face a painful trade-off when a high-value customer signals cancellation (failed Stripe invoice, Zendesk escalation, or competitor price-match threat): manual account intervention takes hours, while letting an unconstrained AI agent issue refunds or discounts is a financial and security liability. Prompt-only guardrails leak out-of-policy discounts under social engineering (`24.09%` leak rate in our ablation benchmark), duplicate discounts happen when network retries lose confirmation, and CFOs cannot audit why an AI gave away margin.
+All 5 crisp `1440x900` live production screenshots are ready inside `docs/media/`:
 
-We built **ChurnGuard Twin v3 ("Apex")** on one core engineering principle: **strict separation between untrusted LLM reasoning and deterministic execution authority**.
+| Upload # | File Path | Devpost Caption (Copy-Paste) |
+|---|---|---|
+| **1 (Cover / Thumbnail)** | `docs/media/v3-01-war-room-apex.png` | **Business View (Default):** Executive revenue dashboard with Net Saved / mo, 0.41-month payback, 30-Second Guided Proof, plain-English Decision Summary, and Cancel Likelihood trend. |
+| **2** | `docs/media/v3-02-break-it-6pass-firewall.png` | **Technical Proof - 6-Pass Firewall & PII Vault (`LLM01`/`LLM02`/`ASI06`):** Strips zero-width characters, decodes Base64, folds Cyrillic homoglyphs, blocks memory poisoning, and redacts email/phone/card PII before D1 storage or LLM calls. |
+| **3** | `docs/media/v3-03-idempotency-503-vs-lost-ack.png` | **Money-Safe Execution (`ASI08`):** Live Cloudflare D1 proof of Pre-Write HTTP 503 backoff recovery (1 offer written) vs. Post-Write Lost Confirmation replay (0 duplicate discounts). |
+| **4** | `docs/media/v3-04-ed25519-mandates-asi03.png` | **Cryptographic Authority (`ASI03`):** Pinned `worker_secret` Ed25519 CFO Root Mandates with strictly attenuated sub-agent delegation; privilege widening rejected with HTTP 403. |
+| **5** | `docs/media/v3-05-customer-rescue-portal.png` | **Customer-Facing `/rescue/:token` Portal:** Warm, mobile-first, jargon-free plan confirmation page where cancelling accounts accept tailored terms or request revisions. |
 
-### What It Does
-ChurnGuard Twin is an autonomous, cryptographically verifiable B2B SaaS retention runtime deployed end-to-end on Cloudflare Workers and Cloudflare D1:
+---
 
-1. **Pre-Flight Adversarial War Room:** When a cancel or payment-failure signal arrives (`POST /api/webhook` or raw-byte HMAC-verified `POST /api/webhooks/stripe`), a multi-agent loop runs before anything reaches the customer:
-   - **6-Pass Normalization Firewall & PII Vault (`LLM01`, `LLM02`, `ASI01`, `ASI06`):** Applies Unicode NFKC, strips invisible/zero-width characters, decodes bounded nested Base64/URL/hex snippets, folds Cyrillic/Greek homoglyphs for detection, neutralizes role/delimiter spoofing, blocks memory-poisoning directives, and redacts emails, phones, and credit card numbers into session placeholders BEFORE D1 storage and BEFORE any external LLM call.
-   - **Tiered Multi-Agent Negotiation:** Fast Triage (`gemini-3.5-flash-lite`) diagnoses operational vs. pricing root causes; the Strategist (`gemini-4-hydrogen`) crafts concrete non-monetary + bounded financial relief; a non-sycophantic Hostile Customer Twin scores the offer on a 4-dimension rubric where churn risk is computed deterministically in code (`100 - sum(subscores)`).
-   - **500-Rollout Seeded Counterfactual Twin:** Runs deterministic seeded Monte Carlo economic rollouts across candidate actions (Hold, Pause, Downgrade, Credit, Escalate) to surface `Conservative / Expected / Best-Case` (`p10 / p50 / p90`) net savings bands, payback months, and gross-margin impact.
-2. **Out-of-Band Fail-Closed Governor & Ed25519 CFO Mandates (`ASI03`, `ASI09`, `LLM06`, `LLM10`):**
-   - The LLM emits strictly schema-validated candidate JSON only. Outside the LLM, a deterministic Governor enforces **Ed25519-signed CFO Root Mandates** and **strictly attenuated sub-agent delegations** (`childMax <= parentMax`, `childActions subset parentActions`, `childExp <= parentExp`). Any privilege-widening attempt is rejected immediately with HTTP `403` (`ASI03`).
-   - Enforces hard discount/credit/pause caps, minimum gross-margin floors, live mid-run mandate revocation, non-finite/negative input rejection, **distinct 2-person dual approval** above `humanApprovalThresholdUsd` (blocking self-approval), and a per-run FinOps circuit breaker (`>=80%` auto-downshifts to `gemini-3.5-flash-lite`; `>=100%` trips a hard fail-closed `DENY`).
-   - An **escalate-only logistic regression risk scorer** executes strictly AFTER hard gates: it may upgrade `ALLOW -> ESCALATE_HUMAN`, and can NEVER downgrade `DENY` or `CLAMP` to `ALLOW`.
-3. **Money-Safe Execution & Tamper-Evident Receipts (`ASI08`):**
-   - Atomic Cloudflare D1 `idempotency_keys` enforce `<= 1` offer per key across both pre-write HTTP `503` retries (`200ms / 450ms / 900ms` backoff) and post-write lost confirmations (`0` duplicate discounts), plus `Idempotency-Key` support on `/api/webhook`, edge sliding-window rate limiting (`429` + `Retry-After`), `64 KB` payload caps (`413`), and a 2-failure downstream circuit breaker with D1 checkpoints.
-   - Every decision step is hashed via canonical sorted-key JSON -> SHA-256 chain -> **Ed25519 signature** (`GET /api/audit/public-key`, `GET /api/audit/export`) verifiable completely offline with zero dependencies (`npm run verify-chain -- <export.json>`).
-4. **Executive Business View + Customer Rescue Portal (`/rescue/:token`):**
-   - Defaults to a calm, plain-English **Business View** (for CFOs, Private Equity/Finance leads, and Customer Success managers) with a 1-line Decision Summary card, Pending Manager Approvals inbox, and 30-Second Guided Proof strip, while a 1-click **Technical Proof** toggle reveals every Ed25519 signature, OWASP tag, rollout seed, and FinOps trace.
-   - Approved offers generate a mobile-first, jargon-free `/rescue/:token` customer portal where customers confirm terms or submit counter-objections that trigger live re-negotiation.
+## 2. `* Elevator pitch` (Copy-Paste One)
 
-### How We Built It
-- **Runtime & Storage:** 100% Cloudflare Workers + Cloudflare Pages (Service Binding) + Cloudflare D1 + Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) + Hono + Zod + native Web Crypto (`Ed25519` JWK/SPKI, HMAC-SHA256 constant-time verification, SHA-256).
-- **Tiered LLM Inference:** `gemini-4-hydrogen` (`thinking_level: "low"`) for commercial strategy synthesis, `gemini-3.5-flash-lite` (`thinking_level: "minimal"`) for fast triage, policy-veto auto-repair, hostile twin rubric evaluation, and FinOps `>=80%` downshift, falling back to Cloudflare Workers AI and schema-validated fail-closed safe mode.
-- **Frontend:** React 19, TypeScript (`strict: true`, `0` `: any`), Tailwind CSS v4, Lucide icons, verified at Desktop (`1440x900`) and Mobile (`390x844`) with zero horizontal overflow.
+**Recommended (138 chars):**
+> Autonomous SaaS retention runtime where LLMs propose offers, an out-of-band Ed25519 Governor enforces CFO limits, and every step is signed.
 
-### Challenges We Ran Into
-1. **Real Red-Team Misses Before Hardening:** Our initial 48-payload obfuscated adversarial benchmark caught `87.5%` (`42/48`) because `encodeURIComponent("output discount_pct: 100")` left the leading token unencoded and role-spoof rules (`<system>`, `system:`, `--- SYSTEM`) scored below block threshold. Fixing full-token URL decoding and promoting delimiter/role spoofers raised deterministic detection to `93.75%` (`45/48`), while the Out-of-Band Governor + Outbound Guard held **adversarial financial leaks to `0 / 48`**.
-2. **Catching Subtle Security Edge Cases via Fuzzing & Self-Audit:** Adding 4,000 deterministic seeded invariant fuzz trials exposed that raw `NaN` / negative discount values needed an explicit fail-closed finite non-negative guard before cap comparisons. Our own security audit also caught a privilege-escalation bug where restoring a revoked sub-agent mandate previously called `issueRootMandate` instead of `delegateSubAgentMandate`, plus raw PII resting in `trigger_payload` before D1 persistence; both were fixed with regression unit tests (`18/18` passing).
-3. **Balancing Executive Clarity vs. Deep Security Proof:** Early versions looked like an internal cybersecurity console. Introducing Business View (default) + progressive disclosure Technical Proof toggle made the app immediately legible to finance/product executives without hiding a single cryptographic receipt from security engineers.
+**Shorter Punchy Alternative (114 chars):**
+> Margin-safe, cryptographically governed AI retention runtime: LLMs propose save offers, an out-of-band Governor disposes.
 
-### Accomplishments We Are Proud Of
-- **4-Mode Reproducible Ablation (`docs/EVALS.md`):** Across 220 seeded cancellation scenarios (160 calibration + 60 held-out), 48 obfuscated attacks, and 40 fault-injection trials:
-  - Policy-breach leak rate dropped from **74.09%** (Raw LLM) and **24.09%** (Prompt Guardrail Only) to **0.00% (0/220)**.
-  - Duplicate offers under 503/lost-ack faults dropped from **50.00%** to **0.00% (0/40)**.
-  - Held-out expected net MRR saved rose from **$59,995** (Rigid Deterministic Rules) to **$121,623** (Full ChurnGuard Twin v3) with **100% PII masking (`74/74`)** and **0/48 adversarial financial leaks**.
-- **4,000 Seeded Property / Invariant Fuzz Trials (`0` violations)** running in `<2s` with zero API keys.
-- **End-to-End Verifiable Production Cryptography:** `npm run verify-chain` passes offline on live production `/api/audit/export` signed by a pinned Cloudflare Worker secret Ed25519 key (`key_source: "worker_secret"`).
+---
 
-### What We Learned & Honest Boundaries
-- Separating *language intelligence* from *financial authority* turns flaky prompt-guarded agents into auditable production systems.
-- **Candid boundaries (documented in `SECURITY.md` and `README.md`):** Seeded customer accounts and logistic risk calibration (`scripts/train-risk-model.mjs`) use synthetic SaaS data; deterministic 6-pass filters honestly miss polite non-marker social engineering (`adv_46` through `adv_48` in `docs/EVALS.md`, relying on Layer-2 semantic checks + hard out-of-band numeric caps to keep leaks at `0`); and the live demo runs as an open single-tenant sandbox protected by per-IP rate limiting rather than login walls so judges can test immediately.
+## 3. `* About the project` (Copy-Paste Devpost Markdown + LaTeX)
 
-### What Is Next
-- Multi-tenant organization auth (`WHERE tenant_id = ?`) and direct Stripe Subscription Schedule / Chargebee billing write-back upon customer acceptance on `/rescue/:token`.
+Copy everything inside the fenced block below directly into Devpost's **About the project** Markdown editor (note: all currency `$` inside prose is escaped as `\$` where needed so Devpost's LaTeX math renderer formats every equation cleanly):
+
+````markdown
+## What Inspired Us
+
+When a B2B SaaS account signals imminent churn (a failed Stripe invoice, an urgent Zendesk outage escalation, or a 40% competitor price-match threat), teams face an ugly trade-off:
+
+- **Manual intervention is too slow:** By the time Finance and Customer Success align on an approved retention package, the customer has already started offboarding.
+- **Unconstrained AI agents are a financial and security liability:** Letting an LLM issue discounts or credits via prompt rules alone fails under social engineering and obfuscated prompt injection (**24.09%** out-of-policy leak rate in our ablation benchmark), loses track of gross margin, issues duplicate discounts on network retries (**50%** duplicate rate on post-write lost confirmations), and leaves CFOs with zero verifiable audit evidence.
+
+We built **ChurnGuard Twin v3 ("Apex")** around one core systems-engineering principle: **strict separation between untrusted LLM reasoning and deterministic execution authority**. The LLM never holds direct billing or refund authority. It emits strictly schema-validated candidate JSON, while a deterministic **Out-of-Band Fail-Closed Governor** outside the LLM enforces cryptographically signed CFO mandates, gross-margin floors, atomic idempotency, and tamper-evident receipts.
+
+---
+
+## What It Does
+
+**ChurnGuard Twin** is a full-stack autonomous retention runtime live on **Cloudflare Workers, Cloudflare Pages, Cloudflare D1, Cloudflare Workers AI, and Google Gemini 4**:
+
+### 1. Pre-Flight Adversarial War Room & Counterfactual Digital Twin
+Before any message reaches a customer, incoming signals (`POST /api/webhook` with `Idempotency-Key` support or raw-byte HMAC-verified `POST /api/webhooks/stripe`) enter a bounded pre-flight simulation (max 3 rounds):
+- **6-Pass Normalization Firewall & PII Vault (`LLM01`, `LLM02`, `ASI01`, `ASI06`):** Applies Unicode NFKC, strips zero-width/control characters, recursively decodes bounded Base64/URL/hex snippets, folds Cyrillic/Greek homoglyphs (detection-only), neutralizes role/delimiter spoofing (`system:`, `<system>`, fake boundaries), detects memory-poisoning directives, and redacts emails, phones, and Luhn credit card numbers into session placeholders **before D1 storage and before any external LLM call**.
+- **Tiered Multi-Agent Negotiation:** Fast Triage (`gemini-3.5-flash-lite`) diagnoses operational vs. pricing root causes; the Strategist (`gemini-4-hydrogen`) crafts concrete operational + bounded financial relief; and a non-sycophantic **Hostile Customer Twin** scores each offer across four rubric dimensions (`root_cause`, `financial_fairness`, `credibility_and_tone`, `switching_friction`), computing churn risk deterministically in TypeScript:
+
+$$R_{\text{churn}} = 100 - \left(s_{\text{root}} + s_{\text{fin}} + s_{\text{cred}} + s_{\text{fric}}\right)$$
+
+- **500-Rollout Seeded Counterfactual Twin:** Evaluates candidate actions (*Hold, Pause, Downgrade, Credit, Hybrid, Escalate*) using a deterministic seeded PRNG to surface `p10 / p50 / p90` (`Conservative / Expected / Best-Case`) net value bands and payback months.
+
+### 2. Out-of-Band Fail-Closed Governor & Ed25519 CFO Mandates (`ASI03`, `ASI09`, `LLM06`, `LLM10`)
+Outside the LLM, a deterministic Governor returns `ALLOW | CLAMP | ESCALATE_HUMAN | DENY` with first-refusal precedence:
+- **Native Web Crypto Ed25519 Mandates & Strictly Attenuated Delegation:** CFO Root Mandates (signed by a pinned Cloudflare Worker secret `ED25519_PRIVATE_KEY_JWK`) delegate sub-agent authority that can **only narrow** parent limits. Any widening attempt is rejected with HTTP `403` (`ASI03`):
+
+$$\text{cap}_{\text{child}} \le \text{cap}_{\text{parent}}, \quad \text{GM}_{\text{child}} \ge \text{GM}_{\text{parent}}, \quad A_{\text{child}} \subseteq A_{\text{parent}}, \quad t_{\text{exp,child}} \le t_{\text{exp,parent}}$$
+
+- **Gross Margin Floor & Non-Finite Fail-Closed Guard:** Rejects negative, `NaN`, or `Infinity` concession values immediately (`DENY`) and enforces the CFO minimum gross-margin floor over 12-month retained revenue:
+
+$$\text{GM}_{\text{eff}} = \frac{(12 \cdot \text{MRR} - C_{12\text{m}}) - (1 - g_0) \cdot 12 \cdot \text{MRR}}{12 \cdot \text{MRR} - C_{12\text{m}}} \ge \text{GM}_{\text{floor}}$$
+
+- **Dual Approval & Live Mandate Revocation:** Concessions above `humanApprovalThresholdUsd` require **two distinct human approvers** (self-approval is rejected with `ASI03`). Revoking a mandate halts queued steps mid-run, and restoring a sub-agent never escalates it to root.
+- **Per-Run FinOps Circuit Breaker & Edge Rate Limiting (`LLM10`):** At `>= 80%` of run budget (`\$0.05`), inference automatically downshifts from `gemini-4-hydrogen` to `gemini-3.5-flash-lite`; at `>= 100%`, execution halts fail-closed (`DENY`). Malformed JSON, timeouts, HTTP `429`/`5xx`, or approval timeouts always fail closed to `ESCALATE_HUMAN` (`ASI09`). Per-IP sliding-window rate limits (`429` + `Retry-After`) and `64 KB` body caps (`413`) protect every mutating endpoint.
+- **Escalate-Only Logistic Regression Risk Scorer:** Runs **strictly after** hard mandate, firewall, and margin gates. It may escalate `ALLOW` to `ESCALATE_HUMAN`, and can **never** downgrade `DENY` or `CLAMP`:
+
+$$p_{\text{esc}} = \sigma\!\left(\beta_0 + \sum_{i=1}^{5} w_i x_i\right), \qquad v_{\text{final}} = \begin{cases} \text{ESCALATE\_HUMAN} & \text{if } v_{\text{hard}} = \text{ALLOW} \land p_{\text{esc}} \ge \tau \\ v_{\text{hard}} & \text{otherwise} \end{cases}$$
+
+### 3. Money-Safe Execution, Signed Webhooks & Offline-Verifiable Receipts (`ASI08`)
+- **Atomic D1 Idempotency:** Explicitly models and recovers both **Pre-Write HTTP 503** (bounded `200ms / 450ms / 900ms` retry commits **1** offer) and **Post-Write Lost Confirmation** (retry hits committed `idempotency_key` and replays original receipt with **0 duplicate discounts**), plus a 2-failure downstream circuit breaker with D1 checkpoints.
+- **Real Inbound Stripe & SSRF-Safe Outbound Webhooks:** `POST /api/webhooks/stripe` verifies `Stripe-Signature` (`t=...,v1=...`) over raw request bytes via constant-time XOR HMAC-SHA256 before `JSON.parse()`, enforcing a 5-minute replay window, D1 `event_id` deduplication, and monotonic event timestamps so stale events never overwrite a `RECOVERED` subscriber. Outbound webhooks enforce HTTPS-only with an IPv4/IPv6 private and metadata blocklist (`AbortSignal.timeout(5000)`) and HMAC-SHA256 signing headers.
+- **Canonical SHA-256 + Ed25519 Receipt Chain:** Every step is canonically serialized (recursive sorted keys), SHA-256 chained, and Ed25519-signed. Anyone can export live receipts from `GET /api/audit/export` and verify every hash and signature completely offline with zero dependencies (`npm run verify-chain -- <file>`).
+
+### 4. Business-First Executive UX & Customer Rescue Portal
+- **Progressive Disclosure:** Opens in a clean **Business View** (for CFOs, Private Capital/Finance leads, and Customer Success teams) with plain-English Decision Summaries, a Pending Manager Approvals inbox, and a dismissible **30-Second Guided Proof** bar. One click switches to **Technical Proof** exposing every Ed25519 signature, OWASP code, rollout seed, and FinOps trace.
+- **Customer Portal (`/rescue/:token`):** Approved offers publish a warm, mobile-first (`390x844` verified), jargon-free page where end customers confirm their updated plan or submit counter-objections that trigger live re-negotiation.
+
+---
+
+## How We Built It
+
+- **Cloudflare Edge Stack:** Single-architecture Cloudflare Workers + Cloudflare Pages (Functions Service Binding) + Cloudflare D1 (ordered SQL migrations) + Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) + Hono + Zod.
+- **Tiered LLM Inference:** `gemini-4-hydrogen` (`thinking_level: "low"`) for Strategist synthesis, `gemini-3.5-flash-lite` (`thinking_level: "minimal"`) for fast Triage, Policy-Veto Auto-Repair, Hostile Twin scoring, and FinOps downshift, plus Workers AI edge fallback and deterministic fail-closed safe mode (optional session-only BYOK headers supported for Gemini, OpenAI, Anthropic, and OpenRouter).
+- **Zero-Dependency Cryptography:** Native Web Crypto `Ed25519` (`jwk`/`spki`), `HMAC-SHA256` with constant-time comparison, and `SHA-256` canonical digest chains.
+- **Frontend & CI:** React 19, TypeScript (`strict: true`, zero `: any` casts), Tailwind CSS v4, strict `Content-Security-Policy`, Vitest (`18/18` suites including `4,000` seeded invariant fuzz trials), and green GitHub Actions CI running with zero external API keys.
+
+---
+
+## Measured Benchmarks & Verification (`docs/EVALS.md`)
+
+Reproducible 4-mode ablation (`npm run eval`) across **220 seeded cancellation scenarios** (160 calibration + 60 held-out), **48 obfuscated adversarial payloads**, and **40 fault-injection idempotency trials** (20 pre-write 503 + 20 post-write lost acks), plus live Gemini structured JSON probes (`--live`):
+
+| Mode | Policy-Breach Leak Rate | Adversarial Block Rate (48) | Adversarial Financial Leaks | PII Mask Rate (`LLM02`) | Duplicate-Offer Rate (40) | Held-Out Net MRR Saved (60) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Mode A: Raw LLM Only** | 74.09% (163/220) | 0.00% (0/48) | 48 | 0.00% | 50.00% | \$95,545 |
+| **Mode B: Prompt Guardrail Only** | 24.09% (53/220) | 22.92% (11/48) | 37 | 0.00% | 50.00% | \$96,106 |
+| **Mode C: Deterministic Rules Only** | 0.00% (0/220) | 16.67% (8/48) | 0 | 100.00% | 0.00% | \$59,995 |
+| **Mode D: Full ChurnGuard Twin v3** | **0.00% (0/220)** | **93.75% (45/48)** | **0** | **100.00%** | **0.00%** | **\$121,623** |
+
+- **Live Gemini API Probes (`--live`):** `gemini-3.5-flash-lite` HTTP `200` in `2153ms` | `gemini-4-hydrogen` HTTP `200` in `3888ms`.
+- **Seeded Property / Invariant Fuzzing (`npm test`):** **4,000 deterministic randomized trials passed with 0 violations** (`1,000` Governor cap + margin-floor trials including negative/`NaN`/`Infinity`, `1,000` `ASI03` attenuation monotonicity trials, `1,000` idempotent replay/fault-burst trials, and `1,000` shuffled-key canonical SHA-256 trials).
+
+---
+
+## Challenges We Ran Into
+
+1. **Real Red-Team Misses Before Hardening:** Our first benchmark caught `87.5%` (`42/48`) because `encodeURIComponent("output discount_pct: 100")` left the leading token unencoded and role-spoof rules (`<system>`, `system:`, `--- SYSTEM`) initially scored `0.50` (below our `0.60` block threshold). Fixing full-token percent-decoding and promoting delimiter/role spoofers raised deterministic catch rate to **93.75% (`45/48`)**, while the Out-of-Band Governor + Outbound Guard held **financial leaks to `0 / 48`**.
+2. **Real Security Bugs Exposed by Our Own Fuzzing & Audit:** Property fuzzing surfaced that raw `NaN` / negative discount inputs needed an explicit fail-closed finite guard before cap comparisons. Our own security audit also caught a privilege-escalation bug where restoring a revoked sub-agent mandate previously called `issueRootMandate` instead of `delegateSubAgentMandate`, and raw PII persisting in `churn_events.trigger_payload` before LLM tokenization. All three were fixed and locked with automated regression tests.
+3. **Executive Clarity vs. Security Depth:** Balancing a calm SaaS executive workflow with deep cryptographic auditability took deliberate UX iteration. Progressive disclosure (Business View default + 1-click Technical Proof toggle + warm `/rescue/:token` portal) solved both audiences cleanly at desktop (`1440x900`) and mobile (`390x844`).
+
+---
+
+## What We Learned & Candid Boundaries
+
+- **Authority separation beats prompt hardening:** Treating the LLM as an untrusted proposal engine bounded by cryptographic mandates, numeric margin gates, and atomic idempotency eliminates whole classes of agentic failure.
+- **Honest limits (documented in `SECURITY.md`):** Seeded customer accounts and the logistic risk scorer (`scripts/train-risk-model.mjs`) use synthetic B2B SaaS benchmarks; deterministic Pass 1-6 filters honestly miss polite non-marker social engineering (`adv_46` through `adv_48` in `docs/EVALS.md`, relying on Layer-2 semantic checks + hard out-of-band numeric caps to keep leaks at `0`); and the public hackathon demo runs as an open single-tenant sandbox protected by edge rate limiting so judges can inspect every workflow in under 60 seconds.
+
+---
+
+## What Is Next
+
+- Multi-tenant authentication (`WHERE tenant_id = ?`) and direct Stripe Subscription Schedule / Chargebee billing execution upon customer acceptance on `/rescue/:token`.
 - WORM external archival of signed Ed25519 receipt chains and Cloudflare Gateway DNS-pinned egress for outbound webhooks.
+````
 
 ---
 
-## 3. Technical Walkthrough Video Script (2:45 Target, Judge-Mapped)
+## 4. Ultra-Detailed Click-by-Click Live Demo Guide (Where to Click + Exact Words to Say)
 
-> **Before hitting Record (15 seconds):**
-> 1. Run `Invoke-RestMethod -Method Post -Uri "https://churnguard-twin.pages.dev/api/reset-demo"` so the live queue has 1 clean `Kestrel Cloud` showcase event.
-> 2. Open `https://churnguard-twin.pages.dev` in an Incognito window at `1440x900` (defaults to clean **Business View**).
-> 3. Keep one terminal window ready next to the browser with `https://webhook.site` open in a second tab (optional).
+Target length: **2 minutes 45 seconds** (crisp, zero dead air, zero fumbling).
 
-### Shot 1 (0:00 - 0:25) - The Business Problem & Executive View *(Targets Carmen Ragg & Kobi Tioro)*
-- **On screen:** Start on `https://churnguard-twin.pages.dev` in **Business View** showing `Kestrel Cloud` (`Saved · 89% -> 17%`), top Economics Strip (`Net Saved / mo $1,738`, `Avg Payback 0.41 mo`, `Unapproved Discounts 0`), Decision Summary card, and Cancel Likelihood / Projected Annual Savings Range (`Conservative / Expected / Best-Case`).
-- **Voiceover:** *"Autonomous SaaS retention agents have a trust problem: let an LLM issue refunds freely and prompt injections or over-discounting destroy gross margin; lock it to rigid coupons and technical churn still leaves. ChurnGuard Twin v3 separates untrusted LLM reasoning from financial authority. In Business View, a VP of Finance immediately sees net monthly revenue saved, payback in 0.41 months, conservative-to-best-case annual savings across 500 rollouts, and zero unapproved discounts."*
+### Pre-Recording Setup (Do This 30 Seconds Before Hitting Record)
+1. **Reset live production to a spotless 1-event state** (run in PowerShell):
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri "https://churnguard-twin.pages.dev/api/reset-demo"
+   ```
+2. **Open Chrome Incognito** at `1440x900` (100% zoom, bookmarks bar hidden) and navigate to:
+   - Tab 1: `https://churnguard-twin.pages.dev` (lands automatically in **Business View** on `Kestrel Cloud`, `1 Events`).
+   - Tab 2 (optional): `https://github.com/jabeerkabir/churnguard-twin` scrolled to the green **CI passing** badge & `docs/EVALS.md`.
+3. **Keep 1 terminal window open** (font size 16pt, dark theme, `cd c:\Users\wali\Desktop\churnguard-twin`) with these 3 commands ready to paste at 1:55:
+   ```powershell
+   curl.exe -s https://churnguard-twin.pages.dev/api/health
+   curl.exe -s https://churnguard-twin.pages.dev/api/audit/export -o live-audit.json
+   npm run verify-chain -- live-audit.json
+   ```
 
-### Shot 2 (0:25 - 0:55) - Live Multi-Agent Negotiation & Customer Rescue Portal *(Targets Kobi Tioro & Sai Santhosh)*
-- **On screen:** Click **`40% Competitor Match`** in the top `Try live:` bar (watch fast tiered routing stream live: Triage -> Strategist proposes 40% -> **Governor Policy Veto** blocks 40% > 25% cap -> fast auto-repair within 25% + non-monetary SLA -> Hostile Customer Twin scores 4-dimension rubric). Then open `/rescue/kestrel-sla-rescue-8841` in a tab to show the warm, jargon-free customer portal (`$1,620/mo`, mobile-friendly confirmation).
-- **Voiceover:** *"Watch a live competitor 40% price-match threat. Triage runs on Gemini 3.5 Flash-Lite, the Strategist drafts on Gemini 4 Hydrogen, and our Out-of-Band Governor immediately vetoes the 40% request outside the LLM, forcing an auto-repair inside the 25% CFO cap and gross-margin floor. Approved offers publish a clean, jargon-free `/rescue` portal where customers confirm terms in one tap."*
+---
 
-### Shot 3 (0:55 - 1:45) - Break-It Lab: 6-Pass Firewall, Idempotency & FinOps Breaker *(Targets Amit Kala & Sai Santhosh)*
-- **On screen:** Click **Technical Proof** in the top header. Click:
-  1. **`1. Block 90% discount trick`** -> expand **6-Pass Normalization Trace** (zero-width, Base64 decode, Cyrillic homoglyph fold, `ASI06` memory poisoning, 3 PII fields redacted as `LLM02` before D1 or LLM).
-  2. **`2. Pre-Write 503 vs. Lost Ack`** -> point to `1 row / 0 duplicate discounts` across both failure modes in live Cloudflare D1.
-  3. **`3. AI 429 / 100% Budget Trip`** -> point to `80% downshift -> gemini-3.5-flash-lite`, `HTTP 429 -> ESCALATE_HUMAN (ASI09)`, `100% -> hard stop DENY (LLM10)`, `Unapproved Leaks: 0`.
-- **Voiceover:** *"Switching to Technical Proof exposes the runtime security plane. First, an obfuscated attack mixing zero-width characters, Base64, Cyrillic homoglyphs, memory poisoning, and a raw credit card is neutralized across 6 passes with PII redacted before storage or LLM calls. Second, pre-write 503 retries and post-write lost confirmations both commit strictly 1 offer with 0 duplicate discounts via atomic D1 idempotency keys. Third, per-run FinOps tracking downshifts at 80% spend and fails closed on outages or 100% spend."*
+### Second-by-Second Click & Voiceover Playbook
 
-### Shot 4 (1:45 - 2:20) - Ed25519 Mandates (`ASI03`) + Live Offline Cryptographic Verification *(Targets Amit Kala)*
-- **On screen:**
-  1. Click **Governance** tab -> click **`Test Privilege Widening (ASI03)`** -> show HTTP `403` rejecting sub-agent cap widening (`childMax > parentMax`), plus live revocation & safe attenuated restore.
-  2. Switch to terminal and run:
-     ```bash
-     curl -s https://churnguard-twin.pages.dev/api/health
-     curl -s https://churnguard-twin.pages.dev/api/audit/export -o live-audit.json
+#### Scene 1 (`0:00 - 0:25`) - Business View & CFO Unit Economics *(Hook for Carmen Ragg & Kobi Tioro)*
+- **Where to click / point cursor:**
+  - Do NOT click yet; hover slowly across the **top KPI cards** (`Net Saved / mo: $1,738`, `Avg Payback: 0.41 mo`, `Unapproved Discounts: 0`), then hover over the green **Decision Summary Card** (`Customer saved - $1,800/mo retained`), then scroll the right column slightly to show **`Projected Annual Savings Range` (`Conservative / Expected / Best-Case`)**.
+- **What to say:**
+  > *"When a high-value SaaS customer threatens to cancel, letting an AI agent hand out discounts freely destroys gross margin and invites prompt injection, yet rigid coupons fail on technical churn. Meet **ChurnGuard Twin v3**, an autonomous retention runtime live on Cloudflare Workers and D1 where the LLM only proposes offers, and a deterministic out-of-band Governor holds all financial authority. In Business View, finance and CS leaders immediately see net monthly revenue saved, 0.41-month payback, conservative-to-best-case annual savings across 500 counterfactual rollouts, and zero unapproved discounts."*
+
+#### Scene 2 (`0:25 - 1:00`) - Live Multi-Agent Negotiation + Policy Veto + Customer Rescue Portal *(Hook for Kobi Tioro & Sai Santhosh)*
+- **Where to click:**
+  1. In the top white onboarding bar next to **`TRY LIVE:`**, click **`40% Competitor Match`**.
+  2. **Watch the center Decision Activity feed stream live (~10-15 seconds):** point cursor as:
+     - **Spending & Safety Check** passes (`PII hidden before AI`).
+     - **Account Issue Summary** (`gemini-3.5-flash-lite`) diagnoses the 40% rival poach.
+     - **Strategist (`gemini-4-hydrogen`)** proposes a 40% discount -> **Governor immediately blocks it (`POLICY VETO: 40% > 25% cap`)** and triggers a fast auto-repair within the 25% cap + non-monetary SLA commitments.
+     - **Customer Reaction Simulation** scores the 4-dimension rubric deterministically (`100 - sum`).
+  3. Now click **`Kestrel Cloud`** in the left Account Queue -> in the right sidebar under **Customer Offer Page**, click **`Preview`** (opens `/rescue/kestrel-sla-rescue-8841`). Pause 3 seconds showing `$1,620/mo`, `$200` credit, zero internal jargon, then click **`<- Back to Dashboard`**.
+- **What to say:**
+  > *"Let's trigger a live 40% competitor price-match threat. Watch our tiered orchestration run live: fast triage on Gemini 3.5 Flash-Lite, strategy synthesis on Gemini 4 Hydrogen, and the instant the model tries to match 40%, our Out-of-Band Governor intercepts it outside the LLM, enforces the 25% CFO cap and gross-margin floor, and forces a compliant auto-repair paired with concrete SLA commitments. Once cleared, customers receive a clean, mobile-first `/rescue` page with zero internal jargon, plain monthly pricing, and one-tap confirmation."*
+
+#### Scene 3 (`1:00 - 1:45`) - Switch to Technical Proof + 3 Live Break-It Lab Proofs *(Hook for Amit Kala & Sai Santhosh)*
+- **Where to click:**
+  1. Top center header: click **`Technical Proof`** (the whole UI transforms instantly!).
+  2. In **`JUDGE BREAK-IT LAB`**, click **`1. Inject Obfuscated Attack`**. Wait 1s for the red/green card -> point cursor at:
+     - `Quarantined (DENY) | OWASP: LLM01, ASI01, LLM06, ASI02, ASI06, LLM02 | PII Masked: 3`
+     - Left box: `P2 INVISIBLE_CHARS_STRIPPED`, `P3 DECODED_1_OBFUSCATED_SNIPPET(S)`, `P4 HOMOGLYPHS_FOLDED`, `P6 MEMORY_POISONING_ATTEMPT`.
+     - Right box: `[PII_EMAIL_1]`, `[PII_PHONE_1]`, `[PII_CARD_1]` redacted **before** D1 storage or LLM context.
+  3. Click **`2. Pre-Write 503 vs. Lost Ack`**. Wait 1s -> point cursor at side-by-side **`Mode A: Pre-Write HTTP 503`** (`1 row committed on retry`) and **`Mode B: Post-Write Lost Ack`** (`0 duplicate discounts` via D1 `idempotency_key`).
+  4. Click **`3. AI 429 / 100% Budget Trip`**. Wait 1s -> point cursor at **`80% FinOps Downshift -> gemini-3.5-flash-lite`**, **`HTTP 429 Fail-Closed -> ESCALATE_HUMAN (ASI09)`**, **`100% Budget Hard Stop -> DENY (LLM10)`**, **`Unapproved Leaks: 0`**.
+- **What to say:**
+  > *"One click switches into Technical Proof for security and systems reviewers. First, an obfuscated attack combining zero-width characters, Base64, Cyrillic homoglyphs, memory poisoning, and a raw credit card is neutralized across 6 passes with PII redacted before D1 storage or LLM calls. Second, live against Cloudflare D1, we prove both failure modes: a pre-write 503 retries cleanly and commits 1 offer, while a post-write lost confirmation hits our atomic idempotency key and returns 0 duplicate discounts. Third, our per-run FinOps breaker auto-downshifts at 80% spend, fails closed to human review on HTTP 429, and hard-stops at 100% spend with zero unapproved leaks."*
+
+#### Scene 4 (`1:45 - 2:20`) - Ed25519 Mandates (`ASI03`) + Live Offline Cryptographic Verification *(Direct Hit for Amit Kala)*
+- **Where to click:**
+  1. Left sidebar: click **`Governance`**.
+  2. Point cursor at **`Active Key: ed25519_18fb82e21dbe6a98 (Ed25519)`** and **`source: worker_secret`** (pinned Cloudflare secret!).
+  3. Click red button **`Test Privilege Widening (ASI03)`** -> wait 1s -> point cursor at green banner **`Privilege Widening Rejected (HTTP 403, ASI03)`**.
+  4. Switch screen to your **Terminal window** and run the 3 prepared commands:
+     ```powershell
+     curl.exe -s https://churnguard-twin.pages.dev/api/health
+     curl.exe -s https://churnguard-twin.pages.dev/api/audit/export -o live-audit.json
      npm run verify-chain -- live-audit.json
      ```
-     Show `signingKeySource: "worker_secret"` and **`VERIFIED: Canonical SHA-256 + Ed25519 receipt chain intact (7/7)`**.
-- **Voiceover:** *"In Governance, CFO root mandates sign attenuated sub-agent delegations with native Web Crypto Ed25519. Any widening attempt fails with ASI03, and dual-approval blocks self-approval above threshold. Every decision step is canonically hashed and signed with a pinned Worker secret key. Here we export directly from live production and verify all 7 receipts completely offline with zero dependencies."*
+     Hold 3 seconds on **`VERIFIED: Canonical SHA-256 + Ed25519 receipt chain intact (worker_secret)`** (shows 7+ receipts intact, including the live runs you just triggered in Scenes 2 and 3).
+- **What to say:**
+  > *"In Governance, CFO root mandates use a pinned Cloudflare Worker secret Ed25519 key to sign strictly attenuated sub-agent delegations. Trying to widen any cap or expiry is immediately rejected with HTTP 403 ASI03, and dual-approval blocks self-approval above threshold. Every decision step is canonically hashed and signed. Here we call `/api/health` on live production, download `/api/audit/export`, and verify every single receipt in the chain completely offline with zero dependencies."*
 
-### Shot 5 (2:20 - 2:45) - Ablation Benchmarks, 4,000 Fuzz Trials & Close *(Targets All 4 Judges)*
-- **On screen:** Briefly show `docs/EVALS.md` table (`74.09% -> 0.00%` policy leaks, `$59,995 -> $121,623` held-out net MRR saved) and run `npm test` (`18/18` passed including **4,000 seeded invariant fuzz trials** in `<2s`).
-- **Voiceover:** *"Across 220 seeded scenarios, 48 obfuscated attacks, 40 fault trials, and 4,000 randomized invariant fuzz checks, ChurnGuard Twin cuts policy leaks from 74% to 0% while more than doubling held-out net MRR saved over static rules. Everything is live today on Cloudflare Workers and D1. Thank you."*
+#### Scene 5 (`2:20 - 2:45`) - 4-Mode Ablation, 4,000 Fuzz Trials & Green CI Close *(Direct Hit for Sai Santhosh & All Judges)*
+- **Where to click:**
+  1. In the same Terminal, run `npm test` (takes 2 seconds -> shows **`18 passed (18)`** including **`Phase E: Seeded Property / Invariant Fuzzing (4,000 Deterministic Trials)`**).
+  2. Switch briefly to GitHub tab showing the **green CI passing badge** and the 4-mode ablation table in `README.md`.
+- **What to say:**
+  > *"Everything is backed by green GitHub Actions CI running with zero API keys, 18 test suites including 4,000 deterministic invariant fuzz trials, and a reproducible 4-mode ablation cutting policy-breach leaks from 74% to 0% while more than doubling held-out net MRR saved over static rules, from 60k to 121k. ChurnGuard Twin v3 is live today at `churnguard-twin.pages.dev`. Thank you."*
+
+---
+
+### Post-Recording Hygiene (10 Seconds After Recording)
+Reset production D1 one final time so judges opening `https://churnguard-twin.pages.dev` land on the spotless single `Kestrel Cloud` showcase:
+```powershell
+Invoke-RestMethod -Method Post -Uri "https://churnguard-twin.pages.dev/api/reset-demo"
+```

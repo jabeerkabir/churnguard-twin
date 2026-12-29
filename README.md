@@ -12,11 +12,11 @@
 
 Rather than granting an LLM direct refund authority, ChurnGuard Twin separates reasoning from execution authority: an LLM may only emit structured candidate JSON, while an **out-of-band fail-closed Governor** enforces **Ed25519-signed attenuated CFO mandates**, a **6-pass normalization + PII tokenization firewall**, an **escalate-only calibrated logistic risk scorer**, a **500-rollout seeded Counterfactual Digital Twin**, **atomic D1 idempotency**, and an **Ed25519-signed canonical SHA-256 receipt chain**.
 
-![ChurnGuard Twin v3 Apex War Room, Executive Economics Strip, Break-It Lab, and Counterfactual Twin](./docs/media/v3-01-war-room-apex.png)
+![ChurnGuard Twin v3 Apex Business View War Room, 30-Second Guided Proof, and Executive Economics](./docs/media/v3-01-war-room-apex.png)
 
-| 6-Pass Firewall & PII Tokenization (`LLM02`) | Pre-Write 503 vs. Post-Write Lost Ack (D1) | Ed25519 Mandates & `ASI03` Attenuation Rejection |
-| :---: | :---: | :---: |
-| ![6-Pass Normalization & PII Masking](./docs/media/v3-02-break-it-6pass-firewall.png) | ![D1 Idempotency Recovery Proof](./docs/media/v3-03-idempotency-503-vs-lost-ack.png) | ![Ed25519 CFO Mandates & ASI03 Rejection](./docs/media/v3-04-ed25519-mandates-asi03.png) |
+| 6-Pass Firewall & PII Redaction (`LLM02`) | Pre-Write 503 vs. Post-Write Lost Ack (D1) | Ed25519 Mandates (`worker_secret`) & `ASI03` | Customer-Facing `/rescue/:token` Portal |
+| :---: | :---: | :---: | :---: |
+| ![6-Pass Normalization & PII Masking](./docs/media/v3-02-break-it-6pass-firewall.png) | ![D1 Idempotency Recovery Proof](./docs/media/v3-03-idempotency-503-vs-lost-ack.png) | ![Ed25519 CFO Mandates & ASI03 Rejection](./docs/media/v3-04-ed25519-mandates-asi03.png) | ![Warm Customer Rescue Portal](./docs/media/v3-05-customer-rescue-portal.png) |
 
 ---
 
