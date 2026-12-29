@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Tests, Fuzz Invariants, Offline Verifier & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies (zero API keys required)
+        run: npm ci
+
+      - name: Strict TypeScript check (Client + Worker)
+        run: npm run typecheck
+
+      - name: Run unit, integration & 4,000-trial seeded invariant fuzz suite
+        run: npm test
+
+      - name: Verify committed Ed25519 + SHA-256 audit export offline (zero dependencies)
+        run: npm run verify-chain -- docs/sample-audit-export.json
+
+      - name: Secret-pattern safety check
+        run: npm run check-secrets
+
+      - name: Production build (Cloudflare Worker + Client SPA)
+        run: npm run build
